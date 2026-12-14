@@ -1,0 +1,15 @@
+target/
+.env
+feeds/*
+!feeds/.gitkeep
+
+/.idea/
+*.iml
+/*.zip
+/*.png
+/*.gif
+/*.html
+/*.bundle
+.env.*
+*.pem
+*.key

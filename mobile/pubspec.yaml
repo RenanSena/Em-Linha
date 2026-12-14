@@ -1,0 +1,28 @@
+name: em_linha
+description: Acompanhamento de transportes públicos
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.8.0
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_local_notifications: ^19.3.0
+  geolocator: ^14.0.2
+  shared_preferences: ^2.5.3
+  timezone: ^0.10.1
+  url_launcher: ^6.3.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/lisboa.webp
+    - assets/OFL.txt
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/Manrope.ttf
+        - asset: assets/ManropeBold.ttf
+          weight: 800
