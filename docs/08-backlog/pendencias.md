@@ -23,5 +23,10 @@ tags: [backlog]
 ## Técnico
 - [x] Fechar a [[stack]].
 - [x] Escrever o documento de design completo ([[2026-12-15-em-linha-v1-design]]).
-- [ ] **Pedir à Câmara/RDL o GTFS atual da MOBILIS** (primeiro contacto).
+- [ ] **Pedir à Câmara/RDL o GTFS atual da MOBILIS** (primeiro contacto). Mais urgente: o GTFS público ligado no perfil `dev` (Mobility Database, `tld-7877-202510190038`) é um modelo vazio (só cabeçalhos e uma linha de vírgulas por tabela), por isso o operador `mobilis` fica sem linhas.
+- [x] Backend v1 (Plano 1): rede, ingestão, ao vivo, API REST e SSE, fontes reais no perfil `dev`, script de push e teste ponta a ponta ([[2026-12-15-implementacao-backend-v1]], [[0009-ajustes-ao-spec-na-implementacao-v1]]).
+- [ ] Escolher as linhas de demonstração da Carris Metropolitana: hoje o `routeFilter` do `cm-gtfs` e do `cm-rt` usa 4 rotas da A2L1N (`[A2L1N]4708_0`, `4715_0`, `4602_0`, `4701_0`), escolhidas por empate (1 veículo cada na amostra gravada de 10 veículos).
+- [ ] `routeFilter` da CP (Linha do Oeste): descarregar o GTFS do Transitland (`f-eyc-cp`) para `feeds/cp/gtfs.zip`, inspecionar o `routes.txt` e preencher os `route_id`.
+- [ ] Progresso preso em shapes em laço (usar projeção em janela ou reset): o encaixe na rota pode ficar preso quando a shape passa duas vezes pelo mesmo ponto.
+- [ ] O healthcheck do contentor já usa `/actuator/health/liveness` (`compose.yaml`). Plano 3: repetir a regra no orquestrador de produção (liveness para reiniciar, nunca o agregado `/actuator/health`).
 - [ ] Registar domínio, criar VPS e destino de backup (tarefas no plano).

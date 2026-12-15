@@ -229,6 +229,20 @@ class GtfsReaderTest {
         assertThat(feed.stops()).extracting(GtfsFeed.Stop::id).doesNotContain("station");
     }
 
+    /** The published MOBILIS feed has a header and one row of bare commas in every table. */
+    @Test
+    void ignoresRowsWithOnlyBlankValues() throws Exception {
+        Map<String, String> tables = baseTables();
+        tables.put("routes", ROUTES + "\n,,");
+        tables.put("stops", STOPS + ",,,,\n");
+        tables.put("trips", "route_id,service_id,trip_id,shape_id\nr1,s,t1,s1\n,,,");
+
+        GtfsFeed feed = read(tables, Set.of());
+
+        assertThat(feed.routes()).extracting(GtfsFeed.Route::id).containsExactly("r1", "r2");
+        assertThat(feed.trips()).hasSize(1);
+    }
+
     @Test
     void digestIsSha256Hex() throws Exception {
         Path zip = GtfsZipFixture.write(dir.resolve("feed.zip"), baseTables());

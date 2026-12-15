@@ -52,3 +52,54 @@ emlinha:
   #     type: FLEET_GPS
   #     trust: 0.8
   #     api-key-sha256: <sha256 hex of the pusher api key>
+
+---
+# Real sources for local development and the Leiria demo. Activated by SPRING_PROFILES_ACTIVE=dev (compose default).
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+emlinha:
+  network:
+    # Moves the 2025 MOBILIS calendar to the current week so the demo has service today. Dev only.
+    dev-calendar-shift: true
+  sources:
+    - slug: mobilis-gtfs
+      operator: {slug: mobilis, name: MOBILIS Leiria, kind: PUBLIC}
+      type: GTFS_STATIC
+      trust: 1.0
+      config:
+        url: https://files.mobilitydatabase.org/tld-7877/tld-7877-202510190038/tld-7877-202510190038.zip
+    # Downloaded by hand from Transitland (feed f-eyc-cp) into feeds/cp/gtfs.zip. A missing file only logs a WARN.
+    - slug: cp-gtfs
+      operator: {slug: cp, name: CP, kind: PUBLIC}
+      type: GTFS_STATIC
+      trust: 1.0
+      config:
+        file: /app/feeds/cp/gtfs.zip
+        # TODO: fill with Linha do Oeste route_ids after inspecting routes.txt
+        # routeFilter: []
+    # Demo lines: 4 routes of the A2L1N agency, taken from the recorded sample (src/test/resources/gtfs-rt).
+    - slug: cm-gtfs
+      operator: {slug: cm, name: Carris Metropolitana, kind: PUBLIC}
+      type: GTFS_STATIC
+      trust: 1.0
+      config:
+        url: https://api.carrismetropolitana.pt/v2/gtfs
+        routeFilter: ["[A2L1N]4708_0", "[A2L1N]4715_0", "[A2L1N]4602_0", "[A2L1N]4701_0"]
+    # Carris Metropolitana publishes no TripUpdates: LIVE arrivals come from the vehicle delay.
+    - slug: cm-rt
+      operator: {slug: cm, name: Carris Metropolitana, kind: PUBLIC}
+      type: GTFS_RT
+      trust: 0.9
+      config:
+        vehiclePositionsUrl: https://api.carrismetropolitana.pt/v2/vehicles.pb
+        intervalSeconds: 20
+        routeFilter: ["[A2L1N]4708_0", "[A2L1N]4715_0", "[A2L1N]4602_0", "[A2L1N]4701_0"]
+    # Skipped at startup while DEMO_PUSH_KEY_SHA256 is unset or blank (never commit a key or its hash).
+    - slug: demo-push
+      operator: {slug: demo, name: Demo Frota, kind: PRIVATE}
+      type: FLEET_GPS
+      trust: 0.8
+      api-key-sha256: ${DEMO_PUSH_KEY_SHA256:}

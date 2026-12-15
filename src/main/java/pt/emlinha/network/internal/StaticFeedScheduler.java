@@ -69,7 +69,13 @@ class StaticFeedScheduler {
             throw new IllegalArgumentException("Exactly one of 'url' or 'file' must be configured");
         }
         if (!file.isMissingNode()) {
-            importer.importFeed(source, Path.of(file.asString()));
+            Path path = Path.of(file.asString());
+            if (Files.notExists(path)) {
+                // Expected for hand-downloaded feeds that were not provided: one line, no stack trace.
+                log.warn("GTFS file of source {} not found at {}, skipping import", source.slug(), path);
+                return;
+            }
+            importer.importFeed(source, path);
             return;
         }
         Path temp = Files.createTempFile("gtfs-" + source.slug() + "-", ".zip");

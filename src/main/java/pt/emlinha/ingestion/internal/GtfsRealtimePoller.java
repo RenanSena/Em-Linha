@@ -52,12 +52,6 @@ class GtfsRealtimePoller {
     @Autowired
     GtfsRealtimePoller(SourceRegistry sources, FeedFetcher fetcher, PositionValidator validator,
                        IngestionMetrics metrics, ApplicationEventPublisher events,
-                       TransactionTemplate transactions) {
-        this(sources, fetcher, validator, metrics, events, transactions, Clock.systemUTC());
-    }
-
-    GtfsRealtimePoller(SourceRegistry sources, FeedFetcher fetcher, PositionValidator validator,
-                       IngestionMetrics metrics, ApplicationEventPublisher events,
                        TransactionTemplate transactions, Clock clock) {
         this.sources = sources;
         this.fetcher = fetcher;

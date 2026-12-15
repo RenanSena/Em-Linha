@@ -1,5 +1,6 @@
 package pt.emlinha.network.internal;
 
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -8,6 +9,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import pt.emlinha.network.SourceType;
 import pt.emlinha.network.internal.SourcesProperties.OperatorDefinition;
 import pt.emlinha.network.internal.SourcesProperties.SourceDefinition;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,8 +38,19 @@ class SourceBootstrap implements ApplicationRunner {
     }
 
     public void upsertAll() {
-        properties.sources().forEach(this::upsert);
-        log.info("Upserted {} configured sources", properties.sources().size());
+        List<SourceDefinition> usable = properties.sources().stream().filter(SourceBootstrap::isUsable).toList();
+        usable.forEach(this::upsert);
+        log.info("Upserted {} configured sources", usable.size());
+    }
+
+    /** A push source without a key hash comes from an unset secret: skipping it beats a source nobody can use. */
+    private static boolean isUsable(SourceDefinition source) {
+        boolean missingKey = source.type() == SourceType.FLEET_GPS
+                && (source.apiKeySha256() == null || source.apiKeySha256().isBlank());
+        if (missingKey) {
+            log.warn("Skipping source {}: FLEET_GPS needs a non-blank api-key-sha256", source.slug());
+        }
+        return !missingKey;
     }
 
     private void upsert(SourceDefinition source) {

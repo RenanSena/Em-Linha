@@ -18,7 +18,8 @@ import org.apache.commons.csv.CSVRecord;
 /** Streams the rows of the tables inside a GTFS ZIP, enforcing a per-table uncompressed size limit. */
 final class GtfsArchive implements AutoCloseable {
 
-    static final long MAX_TABLE_BYTES = 512L * 1024 * 1024;
+    /** Carris Metropolitana's stop_times.txt alone is about 620 MB uncompressed, so this leaves headroom. */
+    static final long MAX_TABLE_BYTES = 1024L * 1024 * 1024;
 
     private static final int BOM = 0xFEFF;
 
@@ -31,6 +32,11 @@ final class GtfsArchive implements AutoCloseable {
 
         boolean has(String column) {
             return !get(column).isEmpty();
+        }
+
+        /** Some published feeds pad tables with rows of bare commas. */
+        boolean isBlank() {
+            return record.stream().allMatch(value -> value.isBlank());
         }
     }
 
@@ -56,7 +62,12 @@ final class GtfsArchive implements AutoCloseable {
             skipBom(reader);
             try (CSVParser csv = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get()
                     .parse(reader)) {
-                csv.forEach(record -> action.accept(new Row(record)));
+                csv.forEach(record -> {
+                    Row row = new Row(record);
+                    if (!row.isBlank()) {
+                        action.accept(row);
+                    }
+                });
             } catch (UncheckedIOException e) {
                 // commons-csv wraps I/O errors raised while iterating records
                 throw e.getCause();
