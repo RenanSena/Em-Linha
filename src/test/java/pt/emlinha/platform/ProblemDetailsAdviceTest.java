@@ -16,6 +16,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import jakarta.validation.Valid;
@@ -60,8 +62,49 @@ class ProblemDetailsAdviceTest {
         .andExpect(jsonPath("$.fields[0]").value("name"));
   }
 
+  @Test
+  void missingRequestParameterBecomesBadRequestProblem() throws Exception {
+    mockMvc.perform(get("/test/required"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+        .andExpect(jsonPath("$.status").value(400))
+        .andExpect(jsonPath("$.detail").value("Missing required parameter: bbox"));
+  }
+
+  @Test
+  void typeMismatchBecomesBadRequestProblem() throws Exception {
+    mockMvc.perform(get("/test/number").param("n", "abc"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+        .andExpect(jsonPath("$.detail").value("Invalid value for parameter: n"));
+  }
+
+  @Test
+  void methodValidationBecomesBadRequestProblem() throws Exception {
+    mockMvc.perform(get("/test/validated").param("name", ""))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+        .andExpect(jsonPath("$.detail").value("Validation failed"));
+  }
+
   @RestController
+  @Validated
   static class ThrowingController {
+
+    @GetMapping("/test/required")
+    String required(@RequestParam("bbox") String bbox) {
+      return bbox;
+    }
+
+    @GetMapping("/test/number")
+    String number(@RequestParam("n") int n) {
+      return String.valueOf(n);
+    }
+
+    @GetMapping("/test/validated")
+    String validated(@RequestParam("name") @NotBlank String name) {
+      return name;
+    }
 
     @GetMapping("/test/illegal")
     String illegal() {

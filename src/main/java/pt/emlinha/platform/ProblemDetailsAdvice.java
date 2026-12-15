@@ -2,12 +2,16 @@ package pt.emlinha.platform;
 
 import java.util.List;
 import java.util.NoSuchElementException;
+import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 /**
  * Maps expected failures to RFC 9457 problem details. Never exposes stack traces or exception class
@@ -34,6 +38,22 @@ class ProblemDetailsAdvice {
     ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, VALIDATION_DETAIL);
     problem.setProperty("fields", fields);
     return problem;
+  }
+
+  @ExceptionHandler(MissingServletRequestParameterException.class)
+  ProblemDetail handleMissingParameter(MissingServletRequestParameterException exception) {
+    // Parameter names come from our own signatures, not from the caller.
+    return problem(HttpStatus.BAD_REQUEST, "Missing required parameter: " + exception.getParameterName());
+  }
+
+  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+  ProblemDetail handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
+    return problem(HttpStatus.BAD_REQUEST, "Invalid value for parameter: " + exception.getName());
+  }
+
+  @ExceptionHandler({HandlerMethodValidationException.class, ConstraintViolationException.class})
+  ProblemDetail handleMethodValidation(Exception exception) {
+    return problem(HttpStatus.BAD_REQUEST, VALIDATION_DETAIL);
   }
 
   @ExceptionHandler(NoSuchElementException.class)
