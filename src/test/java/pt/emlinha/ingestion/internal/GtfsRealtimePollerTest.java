@@ -132,6 +132,31 @@ class GtfsRealtimePollerTest {
     }
 
     @Test
+    void emptyFeedPublishesEmptyBatchAsLivenessSignal() {
+        var poller = poller();
+        nextResponse = FeedMessage.newBuilder()
+                .setHeader(FeedHeader.newBuilder().setGtfsRealtimeVersion("2.0").setTimestamp(NOW.getEpochSecond()))
+                .build().toByteArray();
+
+        poller.pollOnce(source);
+
+        assertThat(published).singleElement().isInstanceOfSatisfying(PositionsReported.class, event -> {
+            assertThat(event.sourceSlug()).isEqualTo("cm");
+            assertThat(event.positions()).isEmpty();
+        });
+    }
+
+    @Test
+    void allRejectedFeedPublishesNothing() {
+        var poller = poller();
+        nextResponse = feed(NOW.minusSeconds(500));
+
+        poller.pollOnce(source);
+
+        assertThat(published).isEmpty();
+    }
+
+    @Test
     void routeFilterAcceptsArraysAndIndexKeyedObjects() {
         assertThat(GtfsRealtimePoller.routeFilter(JSON.readTree("{\"routeFilter\":[\"a\",\"b\"]}")))
                 .containsExactlyInAnyOrder("a", "b");

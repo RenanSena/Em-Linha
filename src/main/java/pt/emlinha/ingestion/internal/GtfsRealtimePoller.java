@@ -125,9 +125,12 @@ class GtfsRealtimePoller {
         var parsed = VehiclePositionsParser.parse(data, routeFilter(source.config()));
         metrics.rejected(source.slug(), "invalid_coordinates", parsed.invalidCoordinates());
         List<PositionReport> accepted = validator.filter(source.slug(), parsed.positions(), now);
-        if (accepted.isEmpty()) {
+        boolean emptyFeed = parsed.positions().isEmpty() && parsed.invalidCoordinates() == 0;
+        if (accepted.isEmpty() && !emptyFeed) {
+            // Positions existed but all were rejected: a frozen or broken feed must count as silent.
             return () -> { };
         }
+        // An empty feed (no vehicles in service, e.g. at night) is published as a liveness signal.
         return () -> publish(new PositionsReported(source.id(), source.slug(), source.operatorSlug(),
                 source.trust(), now, accepted));
     }

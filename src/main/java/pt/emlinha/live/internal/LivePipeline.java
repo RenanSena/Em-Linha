@@ -73,6 +73,9 @@ class LivePipeline {
     @Async
     @TransactionalEventListener
     void on(PositionsReported batch) {
+        if (batch.positions().isEmpty()) {
+            return; // liveness signal only: nothing to track, and no permit or database work needed
+        }
         if (batch.operatorSlug() == null) {
             dropped("no_operator", batch.positions().size());
             return;

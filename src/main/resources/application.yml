@@ -23,6 +23,12 @@ server:
     include-message: never
 
 management:
+  endpoint:
+    health:
+      # Container health checks must use /actuator/health/liveness (and /readiness for traffic routing): they
+      # exclude the "sources" indicator, so a silent upstream feed never gets the application restarted.
+      probes:
+        enabled: true
   endpoints:
     web:
       exposure:
