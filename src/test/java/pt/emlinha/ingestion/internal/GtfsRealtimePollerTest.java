@@ -147,6 +147,19 @@ class GtfsRealtimePollerTest {
     }
 
     @Test
+    void staleHeaderEmptyFeedPublishesNothing() {
+        var poller = poller();
+        nextResponse = FeedMessage.newBuilder()
+                .setHeader(FeedHeader.newBuilder().setGtfsRealtimeVersion("2.0")
+                        .setTimestamp(NOW.minusSeconds(500).getEpochSecond()))
+                .build().toByteArray();
+
+        poller.pollOnce(source);
+
+        assertThat(published).isEmpty();
+    }
+
+    @Test
     void allRejectedFeedPublishesNothing() {
         var poller = poller();
         nextResponse = feed(NOW.minusSeconds(500));

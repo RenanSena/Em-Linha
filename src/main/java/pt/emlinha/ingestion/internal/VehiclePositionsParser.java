@@ -16,8 +16,8 @@ import pt.emlinha.shared.GeoPoint;
 /** Reads a GTFS-RT VehiclePositions snapshot. Rejects partial feeds and feeds without a header timestamp. */
 final class VehiclePositionsParser {
 
-    /** Positions kept, plus how many entities were dropped for unusable coordinates. */
-    record Parsed(List<PositionReport> positions, int invalidCoordinates) {
+    /** Positions kept, plus how many entities were dropped for unusable coordinates, and the feed header time. */
+    record Parsed(List<PositionReport> positions, int invalidCoordinates, Instant headerTime) {
     }
 
     private VehiclePositionsParser() {
@@ -56,7 +56,7 @@ final class VehiclePositionsParser {
                     point.hasBearing() ? (double) point.getBearing() : null,
                     point.hasSpeed() ? (double) point.getSpeed() : null));
         }
-        return new Parsed(positions, invalid);
+        return new Parsed(positions, invalid, headerTime);
     }
 
     private static String vehicleRef(FeedEntity entity, VehiclePosition vehicle) {

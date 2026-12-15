@@ -27,6 +27,7 @@ management:
     health:
       # Container health checks must use /actuator/health/liveness (and /readiness for traffic routing): they
       # exclude the "sources" indicator, so a silent upstream feed never gets the application restarted.
+      # External uptime monitors should target the liveness (or readiness) group too, not the aggregate.
       probes:
         enabled: true
   endpoints:

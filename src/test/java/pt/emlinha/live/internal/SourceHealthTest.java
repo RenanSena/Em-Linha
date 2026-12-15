@@ -122,11 +122,14 @@ class SourceHealthTest {
         when(registry.enabled(SourceType.DRIVER_APP)).thenReturn(List.of(source(3, "driver", SourceType.DRIVER_APP)));
         when(registry.enabled(SourceType.PASSENGER)).thenReturn(List.of(source(4, "pax", SourceType.PASSENGER)));
         when(registry.enabled(SourceType.GTFS_STATIC)).thenReturn(List.of(source(5, "static", SourceType.GTFS_STATIC)));
+        Source passenger = source(4, "pax", SourceType.PASSENGER);
         health.on(batch(gtfs, START.plusSeconds(1000)));
         health.on(batch(fleet, START.plusSeconds(1000)));
+        health.on(batch(passenger, START.plusSeconds(1000)));
         clock.set(START.plusSeconds(1100));
 
         assertThat(health.health().getStatus()).isEqualTo(Status.UP);
+        assertThat(meters.find("emlinha.source.last_position_age_seconds").tag("source", "pax").gauge()).isNull();
         assertThat(meters.find("emlinha.source.last_position_age_seconds").gauges())
                 .extracting(gauge -> gauge.getId().getTag("source")).containsExactlyInAnyOrder("cm-rt", "fleet");
     }

@@ -30,6 +30,11 @@ class PositionValidator {
         return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat == 0 && lon == 0);
     }
 
+    /** Whether an observation time lies within the freshness window accepted for positions. */
+    static boolean withinFreshnessWindow(Instant observedAt, Instant now) {
+        return !observedAt.isBefore(now.minus(MAX_AGE)) && !observedAt.isAfter(now.plus(MAX_FUTURE));
+    }
+
     List<PositionReport> filter(String sourceSlug, List<PositionReport> reports, Instant now) {
         List<PositionReport> accepted = new ArrayList<>(reports.size());
         for (PositionReport report : reports) {

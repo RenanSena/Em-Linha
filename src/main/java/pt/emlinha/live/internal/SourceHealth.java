@@ -27,10 +27,12 @@ import pt.emlinha.network.SourceType;
  * The last reception of each source is kept in memory, fed by a synchronous after-commit listener (an empty batch
  * counts: a feed with no vehicles in service is alive). The health indicator is {@code sources}; it is kept out of
  * the liveness and readiness groups so a silent upstream never gets the application restarted.
+ * External uptime monitors should target {@code /actuator/health/liveness} or the {@code readiness} group, not the
+ * aggregate.
  * <p>
  * A source never seen is measured from application start, so it is silent only once the grace period has passed.
  * Sources are read from the registry on every evaluation, so enabling or disabling one needs no restart. Gauges
- * are registered once per slug and never removed: a source disabled later keeps a stale gauge.
+ * are registered once per slug, only for monitored enabled sources, and never removed: a source disabled later keeps a stale gauge.
  */
 @Component("sources")
 class SourceHealth implements HealthIndicator {
@@ -59,7 +61,6 @@ class SourceHealth implements HealthIndicator {
     void on(PositionsReported batch) {
         lastReceived.merge(batch.sourceSlug(), batch.receivedAt(),
                 (current, incoming) -> incoming.isAfter(current) ? incoming : current);
-        registerGauge(batch.sourceSlug());
     }
 
     @Override
@@ -80,7 +81,7 @@ class SourceHealth implements HealthIndicator {
     }
 
     /** Age of each monitored source; logs the transitions of silent state as a side effect. */
-    private Map<String, Duration> evaluate() {
+    private synchronized Map<String, Duration> evaluate() {
         Map<String, Duration> ages = new LinkedHashMap<>();
         for (SourceType type : MONITORED_TYPES) {
             for (Source source : sources.enabled(type)) {
