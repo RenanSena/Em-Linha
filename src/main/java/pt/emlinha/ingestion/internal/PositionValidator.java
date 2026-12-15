@@ -15,8 +15,11 @@ class PositionValidator {
     static final Duration MAX_AGE = Duration.ofSeconds(120);
     static final Duration MAX_FUTURE = Duration.ofSeconds(30);
 
+    private record VehicleKey(String sourceSlug, String vehicleRef) {
+    }
+
     private final IngestionMetrics metrics;
-    private final ConcurrentHashMap<String, Instant> lastAccepted = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<VehicleKey, Instant> lastAccepted = new ConcurrentHashMap<>();
 
     PositionValidator(IngestionMetrics metrics) {
         this.metrics = metrics;
@@ -52,7 +55,7 @@ class PositionValidator {
             return "future";
         }
         boolean[] regressing = {false};
-        lastAccepted.compute(sourceSlug + report.vehicleRef(), (key, last) -> {
+        lastAccepted.compute(new VehicleKey(sourceSlug, report.vehicleRef()), (key, last) -> {
             if (last != null && !report.observedAt().isAfter(last)) {
                 regressing[0] = true;
                 return last;

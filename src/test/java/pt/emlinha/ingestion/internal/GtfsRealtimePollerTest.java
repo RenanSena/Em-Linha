@@ -51,6 +51,7 @@ class GtfsRealtimePollerTest {
 
     private byte[] nextResponse;
     private IOException nextFailure;
+    private boolean publishFailure;
 
     @BeforeEach
     void captureLogs() {
@@ -92,6 +93,30 @@ class GtfsRealtimePollerTest {
         assertThat(registry.get("emlinha.source.last_success").tag("source", "cm").gauge().value())
                 .isEqualTo(NOW.getEpochSecond());
         assertThat(logs.list).noneMatch(event -> event.getFormattedMessage().contains("secret-key-123"));
+    }
+
+    @Test
+    void neverLogsUrlsEchoedInFailureMessages() {
+        var poller = poller();
+
+        nextFailure = new IOException("Illegal character in query: https://example.org/feed?key=SECRET-KEY");
+        poller.pollOnce(source);
+
+        assertThat(logsAt(Level.WARN)).hasSize(1);
+        assertThat(logs.list).noneMatch(event -> event.getFormattedMessage().contains("SECRET-KEY")
+                || event.getThrowableProxy() != null);
+    }
+
+    @Test
+    void publishFailureIsCountedAsPublish() {
+        var poller = poller();
+        nextResponse = feed(NOW.minusSeconds(5));
+        publishFailure = true;
+
+        poller.pollOnce(source);
+
+        assertThat(rejected("publish")).isEqualTo(1);
+        assertThat(rejected("parse")).isZero();
     }
 
     @Test
@@ -147,7 +172,12 @@ class GtfsRealtimePollerTest {
                 return Optional.empty();
             }
         };
-        ApplicationEventPublisher publisher = published::add;
+        ApplicationEventPublisher publisher = event -> {
+            if (publishFailure) {
+                throw new IllegalStateException("db down");
+            }
+            published.add(event);
+        };
         var metrics = new IngestionMetrics(registry);
         return new GtfsRealtimePoller(registryStub, fetcher, new PositionValidator(metrics), metrics, publisher,
                 new TransactionTemplate(new NoopTransactionManager()), Clock.fixed(NOW, ZoneOffset.UTC));

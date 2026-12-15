@@ -96,7 +96,7 @@ class GtfsRealtimePoller {
             pollFeed(source, POSITIONS, "vehiclePositionsUrl", data -> ingestPositions(source, data));
             pollFeed(source, TRIP_UPDATES, "tripUpdatesUrl", data -> ingestTripUpdates(source, data));
         } catch (RuntimeException e) {
-            log.error("Unexpected failure polling source {}", source.slug(), e);
+            log.error("Unexpected failure polling source {}: {}", source.slug(), e.getClass().getSimpleName());
         }
     }
 
@@ -109,7 +109,9 @@ class GtfsRealtimePoller {
         try {
             byte[] data = fetcher.fetch(url);
             reason = "parse";
-            consumer.accept(data);
+            Runnable publication = consumer.accept(data);
+            reason = "publish";
+            publication.run();
             recordSuccess(source, feedKind);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -118,22 +120,24 @@ class GtfsRealtimePoller {
         }
     }
 
-    private void ingestPositions(Source source, byte[] data) throws IOException {
+    private Runnable ingestPositions(Source source, byte[] data) throws IOException {
         Instant now = clock.instant();
         var parsed = VehiclePositionsParser.parse(data, routeFilter(source.config()));
         metrics.rejected(source.slug(), "invalid_coordinates", parsed.invalidCoordinates());
         List<PositionReport> accepted = validator.filter(source.slug(), parsed.positions(), now);
-        if (!accepted.isEmpty()) {
-            publish(new PositionsReported(source.id(), source.slug(), source.operatorSlug(), source.trust(), now,
-                    accepted));
+        if (accepted.isEmpty()) {
+            return () -> { };
         }
+        return () -> publish(new PositionsReported(source.id(), source.slug(), source.operatorSlug(),
+                source.trust(), now, accepted));
     }
 
-    private void ingestTripUpdates(Source source, byte[] data) throws IOException {
+    private Runnable ingestTripUpdates(Source source, byte[] data) throws IOException {
         var reported = TripUpdatesParser.parse(data, source.id(), source.operatorSlug());
-        if (!reported.estimates().isEmpty() || !reported.cancelledTrips().isEmpty()) {
-            publish(reported);
+        if (reported.estimates().isEmpty() && reported.cancelledTrips().isEmpty()) {
+            return () -> { };
         }
+        return () -> publish(reported);
     }
 
     private void publish(Object event) {
@@ -150,11 +154,19 @@ class GtfsRealtimePoller {
     private void recordFailure(Source source, String feedKind, String reason, Exception e) {
         metrics.rejected(source.slug(), reason, 1);
         if (failing.add(source.slug() + "/" + feedKind)) {
-            log.warn("Source {} ({}) failed: {}: {}", source.slug(), feedKind, e.getClass().getSimpleName(),
-                    e.getMessage());
+            log.warn("Source {} ({}) failed at {}: {}", source.slug(), feedKind, reason, safeDetail(reason, e));
         } else {
             log.debug("Source {} ({}) still failing: {}", source.slug(), feedKind, e.getClass().getSimpleName());
         }
+    }
+
+    /**
+     * Messages can echo the source URL (which may carry an API key), so only our own fixed messages are
+     * logged: fetch failures from {@link FeedFetchException} and parse failures, which describe feed bytes.
+     */
+    private static String safeDetail(String reason, Exception e) {
+        boolean safe = e instanceof FeedFetchException || "parse".equals(reason) && e instanceof IOException;
+        return safe ? e.getMessage() : e.getClass().getSimpleName();
     }
 
     private static int intervalSeconds(Source source) {
@@ -180,6 +192,6 @@ class GtfsRealtimePoller {
     @FunctionalInterface
     private interface FeedConsumer {
 
-        void accept(byte[] data) throws IOException;
+        Runnable accept(byte[] data) throws IOException;
     }
 }
