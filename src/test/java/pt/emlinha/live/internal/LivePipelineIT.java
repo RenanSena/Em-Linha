@@ -33,7 +33,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import pt.emlinha.PostgisTestcontainer;
 import pt.emlinha.ingestion.PositionReport;
 import pt.emlinha.ingestion.PositionsReported;
-import pt.emlinha.live.LiveVehicles;
 import pt.emlinha.live.StopPassageDetected;
 import pt.emlinha.live.VehicleRemoved;
 import pt.emlinha.live.VehicleState;
@@ -116,8 +115,6 @@ class LivePipelineIT {
     @Autowired
     private ApplicationEventPublisher publisher;
     @Autowired
-    private LiveVehicles live;
-    @Autowired
     private LiveRegistry registry;
     @Autowired
     private StopPassageRepository passages;
@@ -169,7 +166,7 @@ class LivePipelineIT {
 
         publish(report("bus-1", BEFORE_B, at(8, 5, 30)), report("bus-1", AFTER_B, at(8, 6, 0)));
 
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(live.onLine(LINE))
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(registry.onLine(LINE))
                 .filteredOn(state -> state.vehicleId().equals("mobilis:bus-1"))
                 .singleElement()
                 .satisfies(state -> {
@@ -186,12 +183,12 @@ class LivePipelineIT {
         assertThat(collector.of(StopPassageDetected.class)).singleElement()
                 .satisfies(passage -> assertThat(passage.stopGtfsId()).isEqualTo("b"));
         assertThat(collector.of(VehicleStateChanged.class)).hasSize(2);
-        assertThat(live.byTrip(TRIP, serviceDate)).hasValueSatisfying(
+        assertThat(registry.byTrip(TRIP, serviceDate)).hasValueSatisfying(
                 state -> assertThat(state.vehicleId()).isEqualTo("mobilis:bus-1"));
-        assertThat(live.byTrip(TRIP, serviceDate.minusDays(1))).isEmpty();
-        assertThat(live.inBox(-8.81, 39.74, -8.80, 39.75)).extracting(VehicleState::vehicleId)
+        assertThat(registry.byTrip(TRIP, serviceDate.minusDays(1))).isEmpty();
+        assertThat(registry.inBox(-8.81, 39.74, -8.80, 39.75)).extracting(VehicleState::vehicleId)
                 .contains("mobilis:bus-1");
-        assertThat(live.inBox(-9.2, 38.7, -9.1, 38.8)).isEmpty();
+        assertThat(registry.inBox(-9.2, 38.7, -9.1, 38.8)).isEmpty();
         assertThat(passages.lastPassages(OPERATOR, "b", at(8, 0, 0))).singleElement().satisfies(passage -> {
             assertThat(passage.vehicleId()).isEqualTo("mobilis:bus-1");
             assertThat(passage.lineId()).isEqualTo(LINE);
@@ -232,7 +229,7 @@ class LivePipelineIT {
 
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                 assertThat(dropped()).isEqualTo(droppedBefore + 1));
-        assertThat(live.onLine(LINE)).filteredOn(state -> state.vehicleId().equals("mobilis:bus-3"))
+        assertThat(registry.onLine(LINE)).filteredOn(state -> state.vehicleId().equals("mobilis:bus-3"))
                 .singleElement()
                 .satisfies(state -> assertThat(state.observedAt()).isEqualTo(at(8, 6, 0)));
         assertThat(positionLogRows("bus-3")).isEqualTo(1);
@@ -244,16 +241,16 @@ class LivePipelineIT {
         clock.set(at(8, 5, 40));
         publish(report("bus-4", BEFORE_B, at(8, 5, 30)));
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
-                assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-4"));
+                assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-4"));
 
         clock.set(at(8, 7, 29));
         registry.sweep();
-        assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-4");
+        assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-4");
 
         clock.set(at(8, 7, 31));
         registry.sweep();
 
-        assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId).doesNotContain("mobilis:bus-4");
+        assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId).doesNotContain("mobilis:bus-4");
         assertThat(collector.of(VehicleRemoved.class)).singleElement().satisfies(removed -> {
             assertThat(removed.vehicleId()).isEqualTo("mobilis:bus-4");
             assertThat(removed.lineId()).isEqualTo(LINE);
@@ -273,7 +270,7 @@ class LivePipelineIT {
 
             await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                     assertThat(count("emlinha.live.persist_failures")).isEqualTo(failuresBefore + 1));
-            assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-5");
+            assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-5");
             assertThat(collector.of(VehicleStateChanged.class)).hasSize(1);
             awaitPublicationsCompleted();
         } finally {
@@ -294,7 +291,7 @@ class LivePipelineIT {
             assertThat(positionLogRows("bus-6")).isEqualTo(1);
         });
         assertThat(count("emlinha.live.listener_failures")).isEqualTo(failuresBefore + 1);
-        assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId)
+        assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId)
                 .contains(FAILING_CONSUMER_VEHICLE, "mobilis:bus-6");
     }
 
@@ -309,13 +306,13 @@ class LivePipelineIT {
 
             // The bound holds: the batch waits for a permit.
             await().during(Duration.ofMillis(500)).atMost(Duration.ofSeconds(2)).untilAsserted(() ->
-                    assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId)
+                    assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId)
                             .doesNotContain("mobilis:bus-7"));
         } finally {
             pipeline.batchPermits().release(LivePipeline.MAX_CONCURRENT_BATCHES);
         }
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
-            assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-7");
+            assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-7");
             assertThat(positionLogRows("bus-7")).isEqualTo(1);
         });
         awaitPublicationsCompleted();

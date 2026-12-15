@@ -14,15 +14,17 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import pt.emlinha.live.LiveVehicles;
 import pt.emlinha.live.VehicleRemoved;
 import pt.emlinha.live.VehicleState;
 import pt.emlinha.shared.GeoPoint;
 import pt.emlinha.shared.PublicId;
 
-/** Current state of every live vehicle, keyed by public vehicle id ({@code operatorSlug:vehicleRef}). */
+/**
+ * Current state of every live vehicle, keyed by public vehicle id ({@code operatorSlug:vehicleRef}).
+ * Internal: other modules read through {@link pt.emlinha.live.LiveQueries}.
+ */
 @Component
-class LiveRegistry implements LiveVehicles {
+class LiveRegistry {
 
     static final Duration STALE_AFTER = Duration.ofSeconds(120);
 
@@ -56,13 +58,11 @@ class LiveRegistry implements LiveVehicles {
         return Optional.ofNullable(result[0]);
     }
 
-    @Override
-    public List<VehicleState> onLine(PublicId lineId) {
+    List<VehicleState> onLine(PublicId lineId) {
         return states(state -> lineId.equals(state.lineId()));
     }
 
-    @Override
-    public List<VehicleState> inBox(double minLon, double minLat, double maxLon, double maxLat) {
+    List<VehicleState> inBox(double minLon, double minLat, double maxLon, double maxLat) {
         return states(state -> {
             GeoPoint position = state.position();
             return position.lon() >= minLon && position.lon() <= maxLon
@@ -70,8 +70,7 @@ class LiveRegistry implements LiveVehicles {
         });
     }
 
-    @Override
-    public Optional<VehicleState> byTrip(PublicId tripId, LocalDate serviceDate) {
+    Optional<VehicleState> byTrip(PublicId tripId, LocalDate serviceDate) {
         return states(state -> tripId.equals(state.tripId()) && serviceDate.equals(state.serviceDate())).stream()
                 .max(Comparator.comparing(VehicleState::observedAt));
     }
