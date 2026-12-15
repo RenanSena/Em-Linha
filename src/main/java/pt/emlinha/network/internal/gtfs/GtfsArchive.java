@@ -1,0 +1,105 @@
+package pt.emlinha.network.internal.gtfs;
+
+import java.io.BufferedReader;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.function.Consumer;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+
+/** Streams the rows of the tables inside a GTFS ZIP, enforcing a per-table uncompressed size limit. */
+final class GtfsArchive implements AutoCloseable {
+
+    static final long MAX_TABLE_BYTES = 512L * 1024 * 1024;
+
+    private static final int BOM = 0xFEFF;
+
+    /** A CSV row where missing columns and blank values both read as an empty string. */
+    record Row(CSVRecord record) {
+
+        String get(String column) {
+            return record.isSet(column) ? record.get(column).trim() : "";
+        }
+
+        boolean has(String column) {
+            return !get(column).isEmpty();
+        }
+    }
+
+    private final ZipFile zip;
+
+    GtfsArchive(Path file) throws IOException {
+        this.zip = new ZipFile(file.toFile());
+    }
+
+    void forEachRow(String table, Consumer<Row> action) throws IOException {
+        ZipEntry entry = zip.getEntry(table + ".txt");
+        if (entry == null) {
+            return;
+        }
+        try (InputStream limited = new SizeLimitedInputStream(zip.getInputStream(entry), entry.getName());
+             BufferedReader reader = new BufferedReader(new InputStreamReader(limited, StandardCharsets.UTF_8))) {
+            skipBom(reader);
+            try (CSVParser csv = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get()
+                    .parse(reader)) {
+                csv.forEach(record -> action.accept(new Row(record)));
+            }
+        }
+    }
+
+    private static void skipBom(BufferedReader reader) throws IOException {
+        reader.mark(1);
+        if (reader.read() != BOM) {
+            reader.reset();
+        }
+    }
+
+    @Override
+    public void close() throws IOException {
+        zip.close();
+    }
+
+    private static final class SizeLimitedInputStream extends FilterInputStream {
+
+        private final String entryName;
+        private long count;
+
+        SizeLimitedInputStream(InputStream in, String entryName) {
+            super(in);
+            this.entryName = entryName;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int value = super.read();
+            if (value >= 0) {
+                add(1);
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int read = super.read(buffer, offset, length);
+            if (read > 0) {
+                add(read);
+            }
+            return read;
+        }
+
+        private void add(int bytes) throws IOException {
+            count += bytes;
+            if (count > MAX_TABLE_BYTES) {
+                throw new IOException("GTFS table " + entryName + " exceeds " + MAX_TABLE_BYTES
+                        + " uncompressed bytes");
+            }
+        }
+    }
+}
