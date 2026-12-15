@@ -70,6 +70,19 @@ class PartitionMaintenance implements SmartInitializingSingleton {
         }
     }
 
+    /**
+     * Start of the oldest day whose partition a maintenance run at {@code now} keeps: the day of {@code now} minus
+     * {@link #RETENTION}. Its upper bound is a day later, so it is not yet older than the retention.
+     */
+    static Instant windowStart(Instant now) {
+        return startOf(LocalDate.ofInstant(now, ZoneOffset.UTC).minusDays(RETENTION.toDays()));
+    }
+
+    /** End (exclusive) of the last partition created ahead of {@code now}. */
+    static Instant windowEnd(Instant now) {
+        return startOf(LocalDate.ofInstant(now, ZoneOffset.UTC).plusDays(DAYS_AHEAD + 1));
+    }
+
     private void create(LocalDate day) {
         // Every interpolated value is derived from a LocalDate, never from external input.
         jdbc.sql("create table if not exists %s partition of position_log for values from ('%s') to ('%s')"

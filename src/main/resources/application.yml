@@ -6,9 +6,18 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/transit}
     username: ${DB_USER:transit}
     password: ${DB_PASSWORD}
+    hikari:
+      # Stays above spring.task.execution.simple.concurrency-limit, so async listeners cannot exhaust the pool.
+      maximum-pool-size: 10
   threads:
     virtual:
       enabled: true
+  task:
+    execution:
+      simple:
+        # Bounds concurrent @Async listeners (virtual threads are otherwise unbounded); each holds at most one
+        # connection at a time, leaving pool headroom for HTTP requests and schedulers.
+        concurrency-limit: 8
   modulith:
     events:
       jdbc:

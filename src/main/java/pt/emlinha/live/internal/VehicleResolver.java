@@ -8,8 +8,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.Assert;
 
 /**
  * Maps a source's vehicle reference to the {@code vehicle} row, creating it and its {@code vehicle_source_ref} on
@@ -28,14 +29,27 @@ class VehicleResolver {
     VehicleResolver(JdbcClient jdbc, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.ownTransaction = new TransactionTemplate(transactionManager);
-        this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    /** Empty when the operator does not exist. */
+    /**
+     * Empty when the operator does not exist. Database work runs outside the map, never under its locks; two
+     * concurrent first sights both reach {@link #findOrCreate}, which resolves to the same committed row.
+     */
     OptionalLong resolve(long sourceId, String operatorSlug, String vehicleRef) {
-        Long vehicleId = cache.computeIfAbsent(new SourceRef(sourceId, vehicleRef),
-                ref -> findOrCreate(ref, operatorSlug));
-        return vehicleId == null ? OptionalLong.empty() : OptionalLong.of(vehicleId);
+        // Inside a caller's transaction a created row could still roll back after its id was cached.
+        Assert.state(!TransactionSynchronizationManager.isActualTransactionActive(),
+                "VehicleResolver must be called outside a transaction");
+        SourceRef ref = new SourceRef(sourceId, vehicleRef);
+        Long cached = cache.get(ref);
+        if (cached != null) {
+            return OptionalLong.of(cached);
+        }
+        Long vehicleId = findOrCreate(ref, operatorSlug);
+        if (vehicleId == null) {
+            return OptionalLong.empty();
+        }
+        Long winner = cache.putIfAbsent(ref, vehicleId);
+        return OptionalLong.of(winner != null ? winner : vehicleId);
     }
 
     private @Nullable Long findOrCreate(SourceRef ref, String operatorSlug) {

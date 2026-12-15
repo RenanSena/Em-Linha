@@ -9,10 +9,10 @@ import java.util.OptionalLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 import pt.emlinha.ingestion.PositionReport;
 import pt.emlinha.ingestion.PositionsReported;
@@ -24,6 +24,12 @@ import pt.emlinha.network.Schedules;
  * Turns each batch of positions into live state, in-memory events and history. Live state comes first: it is
  * updated and published before anything is written, and a write failure is counted and logged, never thrown, so
  * the publication completes and is not replayed on restart.
+ * <p>
+ * Deliberately not an {@code @ApplicationModuleListener}: that runs the whole listener in a transaction, holding a
+ * connection while tracking and while every write asks for another. As a plain {@code @TransactionalEventListener}
+ * the publication is still tracked by the registry, and Modulith completes it in its own short transaction
+ * ({@code completeInNewTransaction}) because no listener transaction is active. Here each step takes a
+ * connection only for its own statement or transaction.
  */
 @Component
 class LivePipeline {
@@ -39,7 +45,7 @@ class LivePipeline {
     private final VehicleResolver vehicles;
     private final PositionLogWriter positionLog;
     private final StopPassageRepository passages;
-    private final TransactionTemplate ownTransaction;
+    private final TransactionTemplate transaction;
     private final MeterRegistry meters;
 
     LivePipeline(LiveRegistry registry, Schedules schedules, ApplicationEventPublisher events,
@@ -51,13 +57,12 @@ class LivePipeline {
         this.vehicles = vehicles;
         this.positionLog = positionLog;
         this.passages = passages;
-        // Writes run apart from the listener's transaction, so a failed statement cannot abort it.
-        this.ownTransaction = new TransactionTemplate(transactionManager);
-        this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.transaction = new TransactionTemplate(transactionManager);
         this.meters = meters;
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void on(PositionsReported batch) {
         if (batch.operatorSlug() == null) {
             dropped("no_operator", batch.positions().size());
@@ -89,8 +94,8 @@ class LivePipeline {
 
     private void publish(List<Tracked> tracked) {
         for (Tracked each : tracked) {
-            events.publishEvent(new VehicleStateChanged(each.result().state()));
-            each.result().passages().forEach(events::publishEvent);
+            publishSafely(new VehicleStateChanged(each.result().state()));
+            each.result().passages().forEach(this::publishSafely);
         }
     }
 
@@ -112,7 +117,7 @@ class LivePipeline {
                     passageRows.add(new StopPassageRepository.Row(vehicleId.getAsLong(), passage));
                 }
             }
-            ownTransaction.executeWithoutResult(status -> {
+            transaction.executeWithoutResult(status -> {
                 positionLog.write(positions);
                 passages.save(passageRows);
             });
@@ -120,6 +125,16 @@ class LivePipeline {
             Counter.builder("emlinha.live.persist_failures").register(meters).increment();
             log.warn("Could not persist {} positions from source {}: {}", tracked.size(), batch.sourceSlug(),
                     e.getClass().getSimpleName());
+        }
+    }
+
+    /** A failing in-memory consumer must not abort the batch or its persistence. */
+    private void publishSafely(Object event) {
+        try {
+            events.publishEvent(event);
+        } catch (RuntimeException e) {
+            Counter.builder("emlinha.live.listener_failures").register(meters).increment();
+            log.warn("Listener of {} failed: {}", event.getClass().getSimpleName(), e.toString());
         }
     }
 

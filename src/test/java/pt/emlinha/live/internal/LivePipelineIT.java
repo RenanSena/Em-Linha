@@ -9,7 +9,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +51,9 @@ import pt.emlinha.shared.PublicId;
 class LivePipelineIT {
 
     private static final String OPERATOR = "mobilis";
+    private static final ZoneId FEED_ZONE = ZoneId.of("Europe/Lisbon");
+    /** The in-memory consumer below throws for this vehicle. */
+    private static final String FAILING_CONSUMER_VEHICLE = "mobilis:bus-boom";
     private static final PublicId LINE = new PublicId(OPERATOR, "r1");
     private static final PublicId TRIP = new PublicId(OPERATOR, "t1");
     /** On shape s0 between stops a and b, and between b and c. */
@@ -78,6 +83,9 @@ class LivePipelineIT {
         @EventListener
         void on(VehicleStateChanged event) {
             events.add(event);
+            if (event.state().vehicleId().equals(FAILING_CONSUMER_VEHICLE)) {
+                throw new IllegalStateException("consumer failure");
+            }
         }
 
         @EventListener
@@ -119,6 +127,8 @@ class LivePipelineIT {
     private EventCollector collector;
     @Autowired
     private MeterRegistry meters;
+    @Autowired
+    private PartitionMaintenance maintenance;
 
     @TempDir
     Path dir;
@@ -144,7 +154,7 @@ class LivePipelineIT {
                 """).update();
         sourceId = sources.bySlug("mobilis-fleet").orElseThrow().id();
         NetworkImporterAccess.importAndAwait(context, sources.bySlug("mobilis-gtfs").orElseThrow(), feed());
-        serviceDate = LocalDate.now(ZoneOffset.UTC);
+        serviceDate = LocalDate.now(FEED_ZONE);
         // Empty the shared registry: every vehicle is stale a day later.
         clock.set(at(8, 0, 0).plus(Duration.ofDays(1)));
         registry.sweep();
@@ -188,6 +198,7 @@ class LivePipelineIT {
             assertThat(passage.delaySeconds()).isNotNull();
         });
         assertThat(passages.lastPassages(OPERATOR, "b", at(8, 7, 0))).isEmpty();
+        awaitPublicationsCompleted();
     }
 
     @Test
@@ -248,6 +259,58 @@ class LivePipelineIT {
         });
     }
 
+    @Test
+    void persistenceFailureKeepsLiveStateAndIsCounted() {
+        clock.set(at(8, 6, 10));
+        double failuresBefore = count("emlinha.live.persist_failures");
+        String partition = "position_log_"
+                + LocalDate.ofInstant(at(8, 6, 0), ZoneOffset.UTC).format(DateTimeFormatter.BASIC_ISO_DATE);
+        jdbc.sql("drop table " + partition).update();
+        try {
+            publish(report("bus-5", AFTER_B, at(8, 6, 0)));
+
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                    assertThat(count("emlinha.live.persist_failures")).isEqualTo(failuresBefore + 1));
+            assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-5");
+            assertThat(collector.of(VehicleStateChanged.class)).hasSize(1);
+            awaitPublicationsCompleted();
+        } finally {
+            maintenance.maintain();
+        }
+        assertThat(positionLogRows("bus-5")).isZero();
+    }
+
+    @Test
+    void failingInMemoryConsumerDoesNotStopTheBatch() {
+        clock.set(at(8, 6, 10));
+        double failuresBefore = count("emlinha.live.listener_failures");
+
+        publish(report("bus-boom", BEFORE_B, at(8, 5, 30)), report("bus-6", AFTER_B, at(8, 6, 0)));
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            assertThat(positionLogRows("bus-boom")).isEqualTo(1);
+            assertThat(positionLogRows("bus-6")).isEqualTo(1);
+        });
+        assertThat(count("emlinha.live.listener_failures")).isEqualTo(failuresBefore + 1);
+        assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId)
+                .contains(FAILING_CONSUMER_VEHICLE, "mobilis:bus-6");
+    }
+
+    /** The registry tracks the plain {@code @TransactionalEventListener} and completes every publication. */
+    private void awaitPublicationsCompleted() {
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc.sql("""
+                select count(*) from event_publication
+                where event_type like '%PositionsReported' and completion_date is null
+                """).query(Long.class).single()).isZero());
+        assertThat(jdbc.sql("select count(*) from event_publication where event_type like '%PositionsReported'")
+                .query(Long.class).single()).isPositive();
+    }
+
+    private double count(String meter) {
+        Counter counter = meters.find(meter).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
     private void publish(PositionReport... reports) {
         PositionsReported event = new PositionsReported(sourceId, "mobilis-fleet", OPERATOR, new Confidence(0.8),
                 clock.instant(), List.of(reports));
@@ -259,7 +322,7 @@ class LivePipelineIT {
     }
 
     private Instant at(int hours, int minutes, int seconds) {
-        return schedules.toInstant(OPERATOR, LocalDate.now(ZoneOffset.UTC), hours * 3600 + minutes * 60 + seconds);
+        return schedules.toInstant(OPERATOR, serviceDate, hours * 3600 + minutes * 60 + seconds);
     }
 
     private long positionLogRows(String vehicleRef) {
