@@ -55,6 +55,9 @@ class SchedulesIndexIT {
 
     @BeforeEach
     void importFixture() throws Exception {
+        // Vehicles created by the live pipeline reference sources and operators.
+        jdbc.sql("delete from vehicle_source_ref").update();
+        jdbc.sql("delete from vehicle").update();
         jdbc.sql("delete from feed_version").update();
         jdbc.sql("delete from source").update();
         jdbc.sql("delete from operator").update();
