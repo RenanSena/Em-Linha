@@ -90,7 +90,7 @@ class ApiMapper {
         long ageSeconds = Math.max(0, Duration.between(state.observedAt(), now).toSeconds());
         return new Vehicle(state.vehicleId(), state.operatorSlug(), state.position().lat(), state.position().lon(),
                 utc(state.observedAt()), Math.toIntExact(ageSeconds),
-                String.valueOf(state.confidence().value()))
+                state.confidence().value())
                 .lineId(state.lineId() == null ? null : state.lineId().value())
                 .tripId(state.tripId() == null ? null : state.tripId().value())
                 .bearing(state.bearing())

@@ -17,4 +17,6 @@ public interface NetworkCatalog {
 
     /** One direction per {@code direction_id}, described by its most frequent stop pattern. */
     Optional<LineDetail> line(PublicId lineId);
+
+    Optional<StopSummary> stop(PublicId stopId);
 }

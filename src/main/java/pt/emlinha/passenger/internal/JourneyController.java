@@ -24,7 +24,7 @@ class JourneyController implements JourneysApi {
 
     @Override
     public ResponseEntity<List<Journey>> planJourneys(String from, String to) {
-        var journeys = schedules.journeys(PublicId.parse(from), PublicId.parse(to), clock.instant());
+        var journeys = schedules.journeys(PublicId.parse(from), to == null ? null : PublicId.parse(to), clock.instant());
         return ResponseEntity.ok(journeys.stream().map(mapper::toJourney).toList());
     }
 }

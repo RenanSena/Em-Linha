@@ -195,6 +195,8 @@ class PassengerApiIT {
                 .andExpect(jsonPath("$.arrivals[1].status").value("SCHEDULED"))
                 .andExpect(jsonPath("$.arrivals[1].tripId").value("mobilis:t2"))
                 .andExpect(jsonPath("$.arrivals[1].delaySeconds").doesNotExist())
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .doesNotContain("null"))
                 .andExpect(jsonPath("$.arrivals[1].scheduledAt").isNotEmpty());
     }
 
@@ -218,12 +220,12 @@ class PassengerApiIT {
         mvc.perform(get("/api/v1/vehicles").param("bbox", "-8.81,39.74,-8.80,39.75"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[?(@.id=='mobilis:loose' && @.lineId == null)]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.id=='mobilis:loose')].lineId").isEmpty())
                 .andExpect(jsonPath("$[?(@.id=='mobilis:loose')].ageSeconds").value(5))
                 .andExpect(jsonPath("$[?(@.id=='mobilis:loose')].operatorId").value(OPERATOR))
                 .andExpect(jsonPath("$[?(@.id=='mobilis:bus-1')].lineId").value("mobilis:r1"))
                 .andExpect(jsonPath("$[?(@.id=='mobilis:bus-1')].ageSeconds").value(10))
-                .andExpect(jsonPath("$[?(@.id=='mobilis:bus-1')].confidence").value("0.8"));
+                .andExpect(jsonPath("$[?(@.id=='mobilis:bus-1')].confidence").value(0.8));
     }
 
     @Test
@@ -263,6 +265,8 @@ class PassengerApiIT {
                 .andExpect(jsonPath("$[0].destination").value("Charlie"))
                 .andExpect(jsonPath("$[0].live").value(false));
         mvc.perform(get("/api/v1/journeys").param("from", "mobilis:a"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/journeys").param("from", "semdoispontos"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
     }

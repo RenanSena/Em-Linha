@@ -167,7 +167,7 @@ paths:
           schema: { type: string }
         - name: to
           in: query
-          required: true
+          required: false
           description: Destination public stop id, `{operatorSlug}:{gtfsId}`.
           schema: { type: string }
       responses:
@@ -328,7 +328,7 @@ components:
         bearing: { type: number, format: double }
         observedAt: { type: string, format: date-time }
         ageSeconds: { type: integer }
-        confidence: { type: string }
+        confidence: { type: number, format: double, minimum: 0, maximum: 1 }
         nextStopId: { type: string }
         delaySeconds: { type: integer }
         progressMeters: { type: number, format: double }

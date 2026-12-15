@@ -73,7 +73,7 @@ final class NetworkViewsBuilder {
             details.put(line.id().localId(), new LineDetail(line, directions));
         }
         return new NetworkViews(new OperatorSummary(operatorSlug, operatorName, operatorKind, routeTypes),
-                List.copyOf(stops.values()), lines, details);
+                List.copyOf(stops.values()), lines, details, stops);
     }
 
     /** Sorted by stop id; {@code lineIds} are the distinct routes of the trips calling there, sorted. */

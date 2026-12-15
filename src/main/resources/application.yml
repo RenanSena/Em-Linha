@@ -9,6 +9,9 @@ spring:
     hikari:
       # Stays above LivePipeline.MAX_CONCURRENT_BATCHES, so live batches cannot exhaust the pool.
       maximum-pool-size: 10
+  jackson:
+    # Absent optional fields are omitted from API responses instead of serialized as null.
+    default-property-inclusion: non_null
   threads:
     virtual:
       enabled: true

@@ -42,4 +42,9 @@ class IndexedNetworkCatalog implements NetworkCatalog {
     public Optional<LineDetail> line(PublicId lineId) {
         return index.views(lineId.operator()).flatMap(views -> views.line(lineId.localId()));
     }
+
+    @Override
+    public Optional<StopSummary> stop(PublicId stopId) {
+        return index.views(stopId.operator()).flatMap(views -> views.stop(stopId.localId()));
+    }
 }
