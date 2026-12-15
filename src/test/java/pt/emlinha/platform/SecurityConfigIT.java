@@ -46,4 +46,10 @@ class SecurityConfigIT {
     void writesOutsideIngestAreRejected() throws Exception {
         mockMvc.perform(post("/api/v1/operators")).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void operatorPathsAreDeniedWhileJwtChainIsInactive() throws Exception {
+        int status = mockMvc.perform(get("/api/v1/operator/x")).andReturn().getResponse().getStatus();
+        assertThat(status).isIn(401, 403);
+    }
 }

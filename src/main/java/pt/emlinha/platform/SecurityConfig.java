@@ -1,5 +1,6 @@
 package pt.emlinha.platform;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -49,9 +50,13 @@ class SecurityConfig {
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .addFilterBefore(apiKeyFilter, AuthorizationFilter.class)
         .authorizeHttpRequests(authorize -> authorize
+            // Container error dispatches (bad JSON, 405, 500) carry no credentials and must reach the error page.
+            .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+            // Reserved for the JWT chain; closed while that chain is inactive.
+            .requestMatchers("/api/v1/operator/**").denyAll()
             .requestMatchers(HttpMethod.GET, "/api/v1/**").permitAll()
             .requestMatchers(HttpMethod.POST, "/api/v1/ingest/**").authenticated()
-            .requestMatchers("/actuator/health/**", "/actuator/prometheus").permitAll()
+            .requestMatchers(HttpMethod.GET, "/actuator/health/**", "/actuator/prometheus").permitAll()
             .anyRequest().denyAll())
         .exceptionHandling(errors -> errors
             .authenticationEntryPoint(entryPoint(json))

@@ -18,6 +18,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import pt.emlinha.network.Source;
 import pt.emlinha.network.SourceRegistry;
@@ -31,7 +33,8 @@ import pt.emlinha.network.SourceType;
 class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     static final String HEADER = "X-Api-Key";
-    private static final String INGEST_PREFIX = "/api/v1/ingest/";
+    private static final RequestMatcher INGEST_REQUEST =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/ingest/**");
     private static final Set<SourceType> PUSH_TYPES =
             EnumSet.of(SourceType.FLEET_GPS, SourceType.DRIVER_APP, SourceType.PASSENGER);
 
@@ -43,7 +46,7 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !HttpMethod.POST.matches(request.getMethod()) || !request.getRequestURI().startsWith(INGEST_PREFIX);
+        return !INGEST_REQUEST.matches(request);
     }
 
     @Override
