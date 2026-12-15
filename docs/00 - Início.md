@@ -29,11 +29,13 @@ Segundo cérebro do projeto. Toda decisão, pesquisa e combinação fica aqui an
 - Pesquisa: [[dados-abertos-portugal]] · [[leiria]] · [[reclamacoes-concorrentes]] · [[passageiro-como-fonte]]
 - Design: [[fluxo-de-telas]]
 - Arquitetura: [[visao-geral]] · [[modelo-de-dados]] · [[stack]]
-- Decisões: [[0001-monolito-modular]] · [[0002-gtfs-como-modelo-interno]] · [[0003-fontes-de-posicao-com-confianca]] · [[0004-leiria-como-mercado-inicial]] · [[0005-reestruturar-codigo-existente]] · [[0006-openapi-contract-first]] · [[0007-seguranca-jwt-preparado-keycloak-adiado]]
+- Decisões: [[0001-monolito-modular]] · [[0002-gtfs-como-modelo-interno]] · [[0003-fontes-de-posicao-com-confianca]] · [[0004-leiria-como-mercado-inicial]] · [[0005-reestruturar-codigo-existente]] · [[0006-openapi-contract-first]] · [[0007-seguranca-jwt-preparado-keycloak-adiado]] · [[0008-spring-boot-4]]
 - Sessões: [[2026-12-15-descoberta-produto-e-arquitetura]]
 - Análises: [[2026-12-14-analise-inicial-codigo-codex]]
 - Em aberto: [[pendencias]]
 - Design para implementação: [[2026-12-15-em-linha-v1-design]]
+- Planos: [[2026-12-15-em-linha-v1-backend]] (backend · 1 de 3)
+- Skill de domínio: `.claude/skills/referencia-gtfs` (fontes verificadas, regras GTFS decididas)
 
 ## Convenções
 

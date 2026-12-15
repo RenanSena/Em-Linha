@@ -12,8 +12,8 @@ Acordada na sessão [[2026-12-15-descoberta-produto-e-arquitetura]].
 ## Backend
 | O quê | Onde | Por quê |
 |---|---|---|
-| Java 21 + Spring Boot 3.5 | Toda a aplicação | Força do fundador. Threads virtuais para muitas conexões de push. |
-| **Spring Modulith** | Fronteiras entre módulos | Um teste falha se um módulo aceder ao interior de outro. Eventos internos persistidos (não se perdem numa queda) e prontos a ser publicados num broker no futuro. |
+| Java 21 + **Spring Boot 4.2** | Toda a aplicação | Força do fundador. Threads virtuais para muitas conexões de push. Versão com suporte ([[0008-spring-boot-4]]). |
+| **Spring Modulith 2.2** | Fronteiras entre módulos | Um teste falha se um módulo aceder ao interior de outro. Eventos internos persistidos (não se perdem numa queda) e prontos a ser publicados num broker no futuro. |
 | PostgreSQL 16 + PostGIS | Rede, histórico, geografia | Encaixe do GPS no shape, paragens próximas e particionamento nativo por dia. |
 | JdbcClient + `COPY` | Acesso a dados | Carga GTFS em lote e consultas espaciais. JPA fica fora do núcleo. |
 | Flyway | Migrações | Padrão de mercado; já existente. |
