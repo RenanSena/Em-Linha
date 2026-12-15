@@ -9,5 +9,6 @@ public interface SourceRegistry {
 
     Optional<Source> bySlug(String slug);
 
+    /** Authentication lookup; disabled sources are never returned. */
     Optional<Source> byApiKeyHash(String sha256Hex);
 }

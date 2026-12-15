@@ -43,7 +43,7 @@ class JdbcSourceRegistry implements SourceRegistry {
 
     @Override
     public Optional<Source> byApiKeyHash(String sha256Hex) {
-        return jdbc.sql(SELECT + " where s.api_key_hash = :hash")
+        return jdbc.sql(SELECT + " where s.api_key_hash = :hash and s.enabled")
                 .param("hash", sha256Hex)
                 .query(this::map)
                 .optional();
