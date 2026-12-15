@@ -11,23 +11,17 @@ services:
       test: ["CMD", "pg_isready", "-U", "transit"]
       interval: 5s
       retries: 12
-  redis:
-    image: redis:7-alpine
-    command: redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru
   api:
     build: .
     ports: ["127.0.0.1:8080:8080"]
     environment:
       DB_URL: jdbc:postgresql://db:5432/transit
       DB_PASSWORD: ${DB_PASSWORD}
-      REDIS_HOST: redis
-      DOCS: "true"
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
     volumes:
       - ./feeds:/app/feeds:ro
     depends_on:
       db:
         condition: service_healthy
-      redis:
-        condition: service_started
 volumes:
   data:
