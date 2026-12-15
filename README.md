@@ -19,7 +19,7 @@ docker compose up --build -d
 docker compose logs -f api
 ```
 
-A API fica em `http://localhost:8080` (apenas no próprio computador). Swagger: `/swagger-ui/index.html`. Parar: `docker compose down` (mantém a base de dados; `-v` apaga o volume).
+A API fica em `http://localhost:8080` (apenas no próprio computador). Contrato da API: [`api/openapi.yaml`](api/openapi.yaml). Parar: `docker compose down` (mantém a base de dados; `-v` apaga o volume).
 
 A importação inicial do GTFS da Carris Metropolitana demora cerca de 1 minuto.
 
@@ -57,12 +57,13 @@ echo "DEMO_PUSH_KEY_SHA256=$(printf %s "$DEMO_KEY" | sha256sum | cut -d' ' -f1)"
 docker compose up -d api               # só o hash chega ao servidor
 ```
 
-PowerShell (o hash sai em maiúsculas, daí o `ToLower()`):
+PowerShell (Windows PowerShell 5.1 ou superior; o hash é escrito em hexadecimal minúsculo):
 
 ```powershell
-$bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-$key = -join ($bytes | ForEach-Object { $_.ToString('x2') })
-$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($key))).Replace('-', '').ToLower()
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$key = -join ($bytes | ForEach-Object { $_.ToString('x2') })   # é o que se dá ao operador. Não ir para o .env
+$hash = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($key)) | ForEach-Object { $_.ToString('x2') })
 Add-Content .env "DEMO_PUSH_KEY_SHA256=$hash"
 ```
 
