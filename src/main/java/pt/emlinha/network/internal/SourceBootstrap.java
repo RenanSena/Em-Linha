@@ -1,6 +1,7 @@
 package pt.emlinha.network.internal;
 
-import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -21,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 class SourceBootstrap implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(SourceBootstrap.class);
+    private static final Pattern SHA256_HEX = Pattern.compile("[0-9a-f]{64}");
 
     private final SourcesProperties properties;
     private final JdbcClient jdbc;
@@ -38,36 +40,62 @@ class SourceBootstrap implements ApplicationRunner {
     }
 
     public void upsertAll() {
-        List<SourceDefinition> usable = properties.sources().stream().filter(SourceBootstrap::isUsable).toList();
-        usable.forEach(this::upsert);
-        log.info("Upserted {} configured sources", usable.size());
-    }
-
-    /** A push source without a key hash comes from an unset secret: skipping it beats a source nobody can use. */
-    private static boolean isUsable(SourceDefinition source) {
-        boolean missingKey = source.type() == SourceType.FLEET_GPS
-                && (source.apiKeySha256() == null || source.apiKeySha256().isBlank());
-        if (missingKey) {
-            log.warn("Skipping source {}: FLEET_GPS needs a non-blank api-key-sha256", source.slug());
+        int upserted = 0;
+        for (SourceDefinition source : properties.sources()) {
+            String keyHash = normalizedKeyHash(source);
+            if (source.type() == SourceType.FLEET_GPS && keyHash == null) {
+                disable(source.slug());
+            } else {
+                upsert(source, keyHash);
+                upserted++;
+            }
         }
-        return !missingKey;
+        log.info("Upserted {} configured sources", upserted);
     }
 
-    private void upsert(SourceDefinition source) {
+    /** Lowercase hex SHA-256, or null when blank or malformed (the value itself is never logged). */
+    private static String normalizedKeyHash(SourceDefinition source) {
+        if (source.apiKeySha256() == null) {
+            return null;
+        }
+        String hash = source.apiKeySha256().strip().toLowerCase(Locale.ROOT);
+        if (hash.isEmpty()) {
+            return null;
+        }
+        if (!SHA256_HEX.matcher(hash).matches()) {
+            log.warn("Source {}: api-key-sha256 is not a 64-character hex SHA-256, treating it as unset", source.slug());
+            return null;
+        }
+        return hash;
+    }
+
+    /** A push source without a key (unset secret) is revoked, so a key from an earlier run stops working. */
+    private void disable(String slug) {
+        int updated = jdbc.sql("update source set enabled = false, api_key_hash = null where slug = :slug")
+                .param("slug", slug).update();
+        if (updated > 0) {
+            log.info("Source {} disabled: no API key configured", slug);
+        } else {
+            log.warn("Skipping source {}: FLEET_GPS needs a valid api-key-sha256", slug);
+        }
+    }
+
+    private void upsert(SourceDefinition source, String keyHash) {
         Long operatorId = source.operator() == null ? null : upsertOperator(source.operator());
         jdbc.sql("""
                         insert into source (slug, operator_id, type, trust, config, api_key_hash)
                         values (:slug, :operatorId, :type, :trust, cast(:config as jsonb), :apiKeyHash)
                         on conflict (slug) do update set
                             operator_id = excluded.operator_id, type = excluded.type, trust = excluded.trust,
-                            config = excluded.config, api_key_hash = excluded.api_key_hash
+                            config = excluded.config, api_key_hash = excluded.api_key_hash,
+                            enabled = true
                         """)
                 .param("slug", source.slug())
                 .param("operatorId", operatorId)
                 .param("type", source.type().name())
                 .param("trust", source.trust())
                 .param("config", json.writeValueAsString(source.config()))
-                .param("apiKeyHash", source.apiKeySha256())
+                .param("apiKeyHash", keyHash)
                 .update();
     }
 

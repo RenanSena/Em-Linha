@@ -19,7 +19,7 @@ import pt.emlinha.network.SourceType;
         "emlinha.sources[0].operator.kind=PRIVATE",
         "emlinha.sources[0].type=FLEET_GPS",
         "emlinha.sources[0].trust=0.9",
-        "emlinha.sources[0].api-key-sha256=abc123",
+        "emlinha.sources[0].api-key-sha256=6ca13d52ca70c883e0f0bb101e425a89e8624de51db2d2392593af6a84118090",
         "emlinha.sources[0].config.foo=bar",
         "emlinha.sources[1].slug=rt-a",
         "emlinha.sources[1].operator.slug=op-a",
@@ -49,7 +49,7 @@ class SourceBootstrapIT {
 
     @Test
     void registryReadsConfiguredSources() {
-        Source fleet = registry.byApiKeyHash("abc123").orElseThrow();
+        Source fleet = registry.byApiKeyHash("6ca13d52ca70c883e0f0bb101e425a89e8624de51db2d2392593af6a84118090").orElseThrow();
 
         assertThat(fleet.slug()).isEqualTo("fleet-a");
         assertThat(fleet.operatorSlug()).isEqualTo("op-a");

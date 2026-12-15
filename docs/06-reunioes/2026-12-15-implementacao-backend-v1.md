@@ -20,6 +20,8 @@ Plano 1 concluído, em 16 tarefas, com os módulos `shared`, `api`, `platform`, 
 - O GTFS público da MOBILIS usado no perfil `dev` é um modelo vazio. Sem o GTFS real (pedir à Câmara/RDL), a demonstração de Leiria só mostra o veículo do push, sem linha associada.
 - A Carris Metropolitana só serve para demonstrar o pipeline real: não publica TripUpdates, as chegadas `LIVE` vêm do atraso do veículo.
 - O feed GTFS da Carris Metropolitana tem `stop_times.txt` de cerca de 620 MB descomprimido; o limite por tabela subiu de 512 MB para 1 GiB.
+- Risco conhecido: as posições da Carris Metropolitana chegam com 65 a 90 s de idade contra a janela de 120 s, o que pode causar cintilação, oscilação `LIVE`/`SCHEDULED` e um `DOWN` falso; proposta de janela por fonte em [[pendencias]] (precisa de ADR).
+- `/api/v1/operators` só lista operadores com uma rede importada (por isso `cp` e `demo` não aparecem), e `ageSeconds` < 60 não é alcançável com a Carris Metropolitana.
 
 ## Próximos passos
 Ver [[pendencias]]: linhas de demonstração da Carris Metropolitana, `routeFilter` da CP, shapes em laço, healthcheck no Plano 3.

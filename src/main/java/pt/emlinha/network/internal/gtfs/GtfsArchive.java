@@ -14,11 +14,18 @@ import java.util.zip.ZipFile;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Streams the rows of the tables inside a GTFS ZIP, enforcing a per-table uncompressed size limit. */
 final class GtfsArchive implements AutoCloseable {
 
-    /** Carris Metropolitana's stop_times.txt alone is about 620 MB uncompressed, so this leaves headroom. */
+    private static final Logger log = LoggerFactory.getLogger(GtfsArchive.class);
+
+    /**
+     * Decompression guard against zip bombs, not a memory bound: rows are streamed and the heap grows with the rows
+     * kept after filtering. Carris Metropolitana's stop_times.txt alone is about 620 MB uncompressed.
+     */
     static final long MAX_TABLE_BYTES = 1024L * 1024 * 1024;
 
     private static final int BOM = 0xFEFF;
@@ -36,7 +43,7 @@ final class GtfsArchive implements AutoCloseable {
 
         /** Some published feeds pad tables with rows of bare commas. */
         boolean isBlank() {
-            return record.stream().allMatch(value -> value.isBlank());
+            return record.stream().allMatch(String::isBlank);
         }
     }
 
@@ -62,12 +69,18 @@ final class GtfsArchive implements AutoCloseable {
             skipBom(reader);
             try (CSVParser csv = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get()
                     .parse(reader)) {
+                long[] skipped = {0};
                 csv.forEach(record -> {
                     Row row = new Row(record);
-                    if (!row.isBlank()) {
+                    if (row.isBlank()) {
+                        skipped[0]++;
+                    } else {
                         action.accept(row);
                     }
                 });
+                if (skipped[0] > 0) {
+                    log.debug("Skipped {} blank rows in {}", skipped[0], entry.getName());
+                }
             } catch (UncheckedIOException e) {
                 // commons-csv wraps I/O errors raised while iterating records
                 throw e.getCause();

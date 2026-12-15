@@ -37,8 +37,11 @@ while true; do
 }
 JSON
 )"
-  status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${API_URL}/api/v1/ingest/positions" \
-    -H "Content-Type: application/json" -H "X-Api-Key: ${API_KEY}" --data "${body}")"
+  # The key goes through stdin (-H @-), so it never appears in the process list. A failed request is logged and
+  # the loop goes on (curl prints 000 when it cannot connect).
+  status="$(printf 'X-Api-Key: %s\n' "${API_KEY}" | curl -sS -o /dev/null -w '%{http_code}' \
+    -X POST "${API_URL}/api/v1/ingest/positions" -H "Content-Type: application/json" -H @- \
+    --data "${body}" 2>/dev/null)" || status="${status:-000} (curl failed)"
   echo "${now} ${VEHICLE_REF} ${lat},${lon} -> HTTP ${status}"
   index=$(( (index + 1) % ${#COORDINATES[@]} ))
   sleep "${INTERVAL_SECONDS}"

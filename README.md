@@ -10,10 +10,11 @@ Acompanhamento em tempo real de autocarros e comboios, a começar por Leiria. Es
 
 ## Arrancar
 
-Na raiz do repositório:
+Na raiz do repositório crie o ficheiro `.env` (já está no `.gitignore` e o Compose lê-o automaticamente):
 
 ```sh
-export DB_PASSWORD="$(openssl rand -hex 32)"   # guardar: tem de ser a mesma enquanto existir o volume
+umask 077
+echo "DB_PASSWORD=$(openssl rand -hex 32)" > .env   # guardar: tem de ser a mesma enquanto existir o volume
 docker compose up --build -d
 docker compose logs -f api
 ```
@@ -27,7 +28,7 @@ A importação inicial do GTFS da Carris Metropolitana demora cerca de 1 minuto.
 | Variável | Obrigatória | Descrição |
 |---|---|---|
 | `DB_PASSWORD` | sim | Palavra-passe do PostgreSQL. |
-| `DEMO_PUSH_KEY_SHA256` | não | SHA-256 (hex) da chave de API da fonte `demo-push`. Vazia: a fonte `demo-push` é ignorada no arranque. |
+| `DEMO_PUSH_KEY_SHA256` | não | SHA-256 (hex minúsculo) da chave de API da fonte `demo-push`. Vazia ou inválida: a fonte é desativada no arranque. |
 | `SPRING_PROFILES_ACTIVE` | não | Por omissão `dev` (liga as fontes reais abaixo). |
 
 Nunca guardar chaves nem hashes no repositório.
@@ -48,13 +49,24 @@ O GTFS da CP é descarregado à mão do Transitland (feed `f-eyc-cp`) para `feed
 
 ### Chave do push de demonstração
 
-A chave tem de ter pelo menos 128 bits aleatórios, porque a procura é pelo SHA-256 sem sal.
+A chave tem de ter pelo menos 128 bits aleatórios, porque a procura é pelo SHA-256 sem sal. O hash deve ser hexadecimal **em minúsculas** (o arranque normaliza, mas um valor que não seja 64 caracteres hexadecimais desativa a fonte).
 
 ```sh
-export DEMO_KEY="$(openssl rand -hex 32)"                              # 256 bits; é o que se dá ao operador
-export DEMO_PUSH_KEY_SHA256="$(printf %s "$DEMO_KEY" | sha256sum | cut -d' ' -f1)"
-docker compose up -d api                                               # só o hash chega ao servidor
+DEMO_KEY="$(openssl rand -hex 32)"     # 256 bits; é o que se dá ao operador. Não ir para o .env
+echo "DEMO_PUSH_KEY_SHA256=$(printf %s "$DEMO_KEY" | sha256sum | cut -d' ' -f1)" >> .env
+docker compose up -d api               # só o hash chega ao servidor
 ```
+
+PowerShell (o hash sai em maiúsculas, daí o `ToLower()`):
+
+```powershell
+$bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+$key = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($key))).Replace('-', '').ToLower()
+Add-Content .env "DEMO_PUSH_KEY_SHA256=$hash"
+```
+
+Com `DEMO_PUSH_KEY_SHA256` vazio ou removido, o arranque desativa a fonte `demo-push` e apaga o hash guardado: a chave antiga deixa de funcionar.
 
 ### Push de exemplo
 

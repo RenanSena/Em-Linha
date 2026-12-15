@@ -32,3 +32,6 @@ Ficam em vigor estes desvios:
 - O spec deve ser lido em conjunto com esta ADR. Onde divergem, vale a ADR.
 - O alerta de fonte parada vem do health `sources` e da métrica `emlinha.source.last_position_age_seconds`, nunca da liveness.
 - Rever o ponto 1 se aparecerem viagens que ficam abertas mais de 60 min de atraso.
+
+## Riscos conhecidos
+- **Janela de 120 s e a Carris Metropolitana.** As posições chegam com 65 a 90 s de idade na origem. Com a janela de 120 s (`MAX_AGE` do validador, `STALE_AFTER` do registo, frescura das chegadas) há cintilação no mapa, oscilação entre `LIVE` e `SCHEDULED` e possivelmente um `DOWN` falso do health `sources`. Correção proposta: janela por fonte (`config.maxPositionAgeSeconds`, por omissão 120) nos três sítios, com ADR própria porque altera a regra do spec.
