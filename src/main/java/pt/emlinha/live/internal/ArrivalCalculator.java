@@ -22,7 +22,7 @@ import pt.emlinha.shared.PublicId;
 class ArrivalCalculator {
 
     static final int MAX_ARRIVALS = 20;
-    /** A report is valid while {@code now <= feedTime + 120 s}. */
+    /** A report, or a vehicle observation, is valid while {@code now <= timestamp + 120 s}. */
     static final Duration ESTIMATES_VALID_FOR = Duration.ofSeconds(120);
 
     private static final Comparator<ArrivalView> ORDER = Comparator.comparing(ArrivalView::expectedAt)
@@ -64,7 +64,8 @@ class ArrivalCalculator {
         if (explicit.isPresent()) {
             return explicit;
         }
-        Optional<VehicleState> vehicle = vehicleOf.apply(call);
+        Optional<VehicleState> vehicle = vehicleOf.apply(call)
+                .filter(state -> !now.isAfter(state.observedAt().plus(ESTIMATES_VALID_FOR)));
         if (vehicle.isPresent()) {
             return liveView(call, vehicle.get(), planOf, now);
         }

@@ -49,6 +49,8 @@ class LiveQueriesServiceIT {
     private static final ZoneId FEED_ZONE = ZoneId.of("Europe/Lisbon");
     private static final PublicId LINE = new PublicId(OPERATOR, "r1");
     private static final PublicId STOP_B = new PublicId(OPERATOR, "b");
+    /** 20 % of the way from stop a (39.740, -8.810) to stop b (39.745, -8.805). */
+    private static final GeoPoint TWENTY_PERCENT_TO_B = new GeoPoint(39.741, -8.809);
     private static final GeoPoint BEFORE_B = new GeoPoint(39.742, -8.808);
     private static final GeoPoint AFTER_B = new GeoPoint(39.747, -8.803);
 
@@ -115,21 +117,19 @@ class LiveQueriesServiceIT {
 
     @Test
     void delayedVehicleGivesLiveArrivalAndPassageAfterStop() {
-        clock.set(at(8, 4, 40));
-        // Bus between a and b, 120 s late.
-        publish(report("bus-1", BEFORE_B, at(8, 4, 30)));
+        clock.set(at(8, 3, 10));
+        // Segment a-b is straight and the timetable is linear along it (a 08:00:00, b 08:05:00), so a point at
+        // 20 % of it is scheduled at 08:01:00. Observed at 08:03:00, the bus is exactly 120 s late.
+        publish(report("bus-1", TWENTY_PERCENT_TO_B, at(8, 3, 0)));
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                 assertThat(registry.byTrip(new PublicId(OPERATOR, "t1"), serviceDate)).isPresent());
-        VehicleState state = registry.byTrip(new PublicId(OPERATOR, "t1"), serviceDate).orElseThrow();
-        int delay = state.delaySeconds();
-        assertThat(delay).isPositive();
 
         StopArrivals before = queries.arrivals(STOP_B, clock.instant());
 
         assertThat(before.arrivals()).singleElement().satisfies(view -> {
             assertThat(view.live()).isTrue();
-            assertThat(view.delaySeconds()).isEqualTo(delay);
-            assertThat(view.expectedAt()).isEqualTo(at(8, 5, 0).plusSeconds(delay));
+            assertThat(view.delaySeconds()).isEqualTo(120);
+            assertThat(view.expectedAt()).isEqualTo(at(8, 7, 0));
             assertThat(view.dataAgeSeconds()).isEqualTo(10L);
         });
         assertThat(before.lastPassages()).isEmpty();

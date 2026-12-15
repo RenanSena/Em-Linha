@@ -168,6 +168,34 @@ class ArrivalCalculatorTest {
     }
 
     @Test
+    void lateBusStaysListedAfterItsScheduledTime() {
+        ScheduledCall call = call("t1", 2, NOW.minus(Duration.ofMinutes(8)));
+
+        assertThat(calculate(List.of(call), null, vehicle(500.0, 600))).singleElement().satisfies(view -> {
+            assertThat(view.expectedAt()).isEqualTo(NOW.plus(Duration.ofMinutes(2)));
+            assertThat(view.live()).isTrue();
+        });
+    }
+
+    @Test
+    void scheduledOnlyCallFromThePastIsNotListed() {
+        assertThat(calculate(List.of(call("t1", 2, NOW.minus(Duration.ofMinutes(8)))), null, null)).isEmpty();
+    }
+
+    @Test
+    void staleVehicleObservationFallsBackToTimetable() {
+        VehicleState stale = vehicle(500.0, 300, NOW.minusSeconds(121));
+        VehicleState edge = vehicle(500.0, 300, NOW.minusSeconds(120));
+
+        assertThat(calculate(List.of(call("t1", 2, SCHEDULED)), null, stale)).singleElement().satisfies(view -> {
+            assertThat(view.live()).isFalse();
+            assertThat(view.expectedAt()).isEqualTo(SCHEDULED);
+        });
+        assertThat(calculate(List.of(call("t1", 2, SCHEDULED)), null, edge)).singleElement()
+                .satisfies(view -> assertThat(view.live()).isTrue());
+    }
+
+    @Test
     void sortsByExpectedAtThenTripAndLimitsToTwenty() {
         List<ScheduledCall> calls = new java.util.ArrayList<>();
         for (int i = 0; i < 25; i++) {
@@ -199,8 +227,12 @@ class ArrivalCalculatorTest {
     }
 
     private static VehicleState vehicle(@Nullable Double progress, @Nullable Integer delay) {
+        return vehicle(progress, delay, NOW.minusSeconds(5));
+    }
+
+    private static VehicleState vehicle(@Nullable Double progress, @Nullable Integer delay, Instant observedAt) {
         return new VehicleState("cm:bus", TestTrips.OPERATOR, new PublicId(TestTrips.OPERATOR, "l1"),
                 new PublicId(TestTrips.OPERATOR, "t1"), TestTrips.DATE, TestTrips.at(500), null,
-                NOW.minusSeconds(5), new Confidence(0.8), progress, delay, "s2", 1);
+                observedAt, new Confidence(0.8), progress, delay, "s2", 1);
     }
 }

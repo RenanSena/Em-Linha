@@ -18,7 +18,11 @@ import pt.emlinha.shared.PublicId;
 @Service
 class LiveQueriesService implements LiveQueries {
 
-    private static final Duration LOOK_BACK = Duration.ofMinutes(5);
+    /**
+     * A late bus must stay on the board while it approaches: its call can be scheduled well in the past. The
+     * calculator drops calls whose expected time is already past, so a wide window shows no stale entries.
+     */
+    private static final Duration LOOK_BACK = Duration.ofMinutes(60);
     private static final Duration LOOK_AHEAD = Duration.ofMinutes(90);
     private static final Duration PASSAGE_WINDOW = Duration.ofHours(2);
 

@@ -12,6 +12,9 @@ public interface LiveQueries {
     /** Vehicles whose position lies within the box, bounds inclusive. */
     List<VehicleState> vehiclesInBox(double minLon, double minLat, double maxLon, double maxLat);
 
-    /** Upcoming arrivals (at most 20, soonest first) and the latest passage of each line at the stop. */
+    /**
+     * Upcoming arrivals (at most 20, soonest first) and the latest passage of each line at the stop.
+     * {@code now} must come from the application Clock: data freshness is judged against it.
+     */
     StopArrivals arrivals(PublicId stopId, Instant now);
 }
