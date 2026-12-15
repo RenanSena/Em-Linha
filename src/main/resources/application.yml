@@ -25,3 +25,17 @@ management:
 emlinha:
   network:
     dev-calendar-shift: false
+  # Example sources, upserted by slug at startup. Keep commented: no active sources in the main config.
+  # sources:
+  #   - slug: example-gtfs
+  #     operator: {slug: example, name: Example Transit, kind: PUBLIC}
+  #     type: GTFS_STATIC
+  #     trust: 0.9
+  #     config:
+  #       url: https://example.org/gtfs.zip   # exactly one of url or file
+  #       routeFilter: []
+  #   - slug: example-fleet
+  #     operator: {slug: example, name: Example Transit, kind: PUBLIC}
+  #     type: FLEET_GPS
+  #     trust: 0.8
+  #     api-key-sha256: <sha256 hex of the pusher api key>
