@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import pt.emlinha.live.VehicleRemoved;
 import pt.emlinha.live.VehicleState;
@@ -191,6 +192,7 @@ class VehicleStreamHubTest {
     }
 
     @Test
+    @Timeout(10)
     void slowClientOverflowDoesNotBlockPublisherEvenWhenCompleteBlocks() {
         FakeEmitter emitter = lineSubscription();
         emitter.blockSends();
@@ -261,6 +263,35 @@ class VehicleStreamHubTest {
 
         await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().size() == 3);
         assertThat(emitter.sent().get(2)).isEqualTo(":ping\n\n");
+    }
+
+    @Test
+    @Timeout(60)
+    void removalRacingWithFlushNeverLeavesGhost() throws Exception {
+        FakeEmitter emitter = lineSubscription();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        Instant base = START;
+        for (int round = 0; round < 300; round++) {
+            base = base.plusSeconds(100);
+            clock.set(base);
+            hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
+            clock.set(base.plusSeconds(1));
+            hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
+            clock.set(base.plusSeconds(6));
+            var flush = pool.submit(hub::ping);
+            var removal = pool.submit(() -> hub.onVehicleRemoved(removed("bus-1", LINE, INSIDE)));
+            flush.get();
+            removal.get();
+            // A marker ping goes through the same FIFO outbox: once it is out, everything before it is.
+            long pingsBefore = emitter.sent().stream().filter(e -> e.startsWith(":ping")).count();
+            hub.ping();
+            await().atMost(Duration.ofSeconds(5)).until(() ->
+                    emitter.sent().stream().filter(e -> e.startsWith(":ping")).count() > pingsBefore);
+            List<String> events = emitter.sent().stream().filter(e -> e.contains("event:")).toList();
+            assertThat(events).as("round %d", round).isNotEmpty();
+            assertThat(events.getLast()).as("round %d", round).contains("event:vehicle-removed\n");
+        }
+        pool.shutdownNow();
     }
 
     @Test

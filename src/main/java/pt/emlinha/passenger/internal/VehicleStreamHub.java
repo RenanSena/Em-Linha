@@ -4,6 +4,8 @@ import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -79,22 +81,30 @@ class VehicleStreamHub {
     @EventListener
     void onVehicleStateChanged(VehicleStateChanged event) {
         Instant now = clock.instant();
-        VehicleEvent update = null;
-        VehicleEvent removal = null;
+        String vehicleId = event.state().vehicleId();
+        Supplier<VehicleEvent> update = memoized(() -> updateEvent(event.state(), now));
+        Supplier<VehicleEvent> removal = memoized(() -> removalEvent(vehicleId));
         for (Subscription subscription : subscriptions) {
             if (subscription.matches(event.state())) {
-                if (subscription.admitUpdate(event.state(), now)) {
-                    if (update == null) {
-                        update = updateEvent(event.state(), now);
-                    }
-                    enqueue(subscription, vehicleEvent(VEHICLE_EVENT, update));
-                }
-            } else if (subscription.forgetIfShown(event.state().vehicleId())) {
+                publish(subscription, () -> subscription.admitUpdate(event.state(), now)
+                        ? List.of(vehicleEvent(VEHICLE_EVENT, update.get())) : List.of());
+            } else {
                 // The vehicle left this client's box or line: tell it, or the marker stays frozen.
-                if (removal == null) {
-                    removal = new VehicleEvent(VehicleEvent.TypeEnum.VEHICLE_REMOVED, event.state().vehicleId());
-                }
-                enqueue(subscription, vehicleEvent(VEHICLE_REMOVED_EVENT, removal));
+                publish(subscription, () -> subscription.forgetIfShown(vehicleId)
+                        ? List.of(vehicleEvent(VEHICLE_REMOVED_EVENT, removal.get())) : List.of());
+            }
+        }
+    }
+
+    @EventListener
+    void onVehicleRemoved(VehicleRemoved event) {
+        Supplier<VehicleEvent> removal = memoized(() -> removalEvent(event.vehicleId()));
+        for (Subscription subscription : subscriptions) {
+            if (subscription.matches(event)) {
+                publish(subscription, () -> {
+                    subscription.forget(event.vehicleId());
+                    return List.of(vehicleEvent(VEHICLE_REMOVED_EVENT, removal.get()));
+                });
             }
         }
     }
@@ -104,15 +114,20 @@ class VehicleStreamHub {
                 .vehicle(mapper.toVehicle(state, now));
     }
 
-    @EventListener
-    void onVehicleRemoved(VehicleRemoved event) {
-        VehicleEvent payload = new VehicleEvent(VehicleEvent.TypeEnum.VEHICLE_REMOVED, event.vehicleId());
-        for (Subscription subscription : subscriptions) {
-            if (subscription.matches(event)) {
-                subscription.forget(event.vehicleId());
-                enqueue(subscription, vehicleEvent(VEHICLE_REMOVED_EVENT, payload));
+    private static VehicleEvent removalEvent(String vehicleId) {
+        return new VehicleEvent(VehicleEvent.TypeEnum.VEHICLE_REMOVED, vehicleId);
+    }
+
+    private static <T> Supplier<T> memoized(Supplier<T> source) {
+        Object[] holder = {null};
+        return () -> {
+            if (holder[0] == null) {
+                holder[0] = source.get();
             }
-        }
+            @SuppressWarnings("unchecked")
+            T value = (T) holder[0];
+            return value;
+        };
     }
 
     /**
@@ -123,10 +138,14 @@ class VehicleStreamHub {
     void ping() {
         Instant now = clock.instant();
         for (Subscription subscription : subscriptions) {
-            for (VehicleState held : subscription.takeExpired(now)) {
-                enqueue(subscription, vehicleEvent(VEHICLE_EVENT, updateEvent(held, now)));
-            }
-            enqueue(subscription, SseEmitter.event().comment(PING_COMMENT));
+            publish(subscription, () -> {
+                List<SseEventBuilder> events = new ArrayList<>();
+                for (VehicleState held : subscription.takeExpired(now)) {
+                    events.add(vehicleEvent(VEHICLE_EVENT, updateEvent(held, now)));
+                }
+                events.add(SseEmitter.event().comment(PING_COMMENT));
+                return events;
+            });
         }
     }
 
@@ -169,15 +188,33 @@ class VehicleStreamHub {
         return SseEmitter.event().name(name).data(payload, MediaType.APPLICATION_JSON);
     }
 
-    private void enqueue(Subscription subscription, SseEventBuilder event) {
-        if (!subscription.offer(event)) {
+    /**
+     * Decides what to send and queues it as one step. The decision (throttle, forget, flush) and the offer share
+     * the subscription's monitor, so a removal can never be overtaken by an older update. The monitor is safe on
+     * the publisher and scheduler threads: inside it there is only map work and a non-blocking {@code offer},
+     * and an overflow is handled after it is released (permit freed, {@code complete()} on the executor). The
+     * monitor is never held while sending.
+     */
+    private void publish(Subscription subscription, Supplier<List<SseEventBuilder>> decide) {
+        boolean offeredAny = false;
+        boolean overflow = false;
+        synchronized (subscription) {
+            for (SseEventBuilder event : decide.get()) {
+                if (!subscription.offer(event)) {
+                    overflow = true;
+                    break;
+                }
+                offeredAny = true;
+            }
+        }
+        if (overflow) {
             log.warn("Dropping slow SSE client: {} events pending", Subscription.MAX_PENDING_EVENTS);
             // complete() shares a lock with the blocked send, so it must not run on the publisher's thread.
             release(subscription);
             completeAsync(subscription);
-            return;
+        } else if (offeredAny) {
+            startDraining(subscription);
         }
-        startDraining(subscription);
     }
 
     private void startDraining(Subscription subscription) {
