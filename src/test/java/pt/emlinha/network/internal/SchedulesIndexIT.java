@@ -47,6 +47,8 @@ class SchedulesIndexIT {
     private NetworkCatalog catalog;
     @Autowired
     private Schedules schedules;
+    @Autowired
+    private SchedulesIndex index;
 
     @TempDir
     Path dir;
@@ -62,6 +64,10 @@ class SchedulesIndexIT {
                 select id, 'mobilis-gtfs', 'GTFS_STATIC', 0.9, '{}'::jsonb from operator where slug = 'mobilis'
                 """).update();
         importer.importFeed(registry.bySlug("mobilis-gtfs").orElseThrow(), feed());
+        long activated = jdbc.sql("select id from feed_version where active").query(Long.class).single();
+        // Version ids are unique across tests, so a stale entry from an earlier import cannot satisfy this.
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(index.builtVersion(OPERATOR)).hasValue(activated));
     }
 
     /**
@@ -145,6 +151,14 @@ class SchedulesIndexIT {
     }
 
     @Test
+    void directionWithoutShapeFollowsItsStops() {
+        Direction tram = catalog.line(id("r2")).orElseThrow().directions().getFirst();
+
+        assertThat(tram.headsign()).isEqualTo("Delta");
+        assertThat(tram.shape()).containsExactly(new GeoPoint(39.745, -8.805), new GeoPoint(39.755, -8.795));
+    }
+
+    @Test
     void unknownLineIsEmpty() {
         assertThat(catalog.line(id("nope"))).isEmpty();
         assertThat(catalog.line(new PublicId("nobody", "r1"))).isEmpty();
@@ -173,9 +187,6 @@ class SchedulesIndexIT {
 
     @Test
     void schedulesAreRebuiltAfterActivationInFeedTimezone() {
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
-                assertThat(schedules.trip(OPERATOR, "t1")).isPresent());
-
         TripPlan plan = schedules.trip(OPERATOR, "t1").orElseThrow();
         assertThat(plan.lineId()).isEqualTo(id("r1"));
         assertThat(plan.stops()).extracting(TripPlan.TripStop::stopGtfsId).containsExactly("a", "b", "c");

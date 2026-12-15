@@ -29,10 +29,10 @@ import pt.emlinha.shared.GeoPoint;
 @Repository
 class ActiveFeedRepository {
 
-    record ActiveFeed(long feedVersionId, GtfsFeed feed) {
+    record ActiveFeed(long feedVersionId, String operatorName, String operatorKind, GtfsFeed feed) {
     }
 
-    private record ActiveVersion(long id, String timezone) {
+    private record ActiveVersion(long id, String timezone, String operatorName, String operatorKind) {
     }
 
     private final JdbcClient jdbc;
@@ -57,16 +57,19 @@ class ActiveFeedRepository {
 
     Optional<ActiveFeed> load(String operatorSlug) {
         return snapshot.execute(status -> activeVersion(operatorSlug)
-                .map(version -> new ActiveFeed(version.id(), readFeed(version))));
+                .map(version -> new ActiveFeed(version.id(), version.operatorName(), version.operatorKind(),
+                        readFeed(version))));
     }
 
     private Optional<ActiveVersion> activeVersion(String operatorSlug) {
         return jdbc.sql("""
-                        select fv.id, fv.timezone from feed_version fv join operator o on o.id = fv.operator_id
+                        select fv.id, fv.timezone, o.name, o.kind
+                        from feed_version fv join operator o on o.id = fv.operator_id
                         where o.slug = :slug and fv.active
                         """)
                 .param("slug", operatorSlug)
-                .query((rs, row) -> new ActiveVersion(rs.getLong("id"), rs.getString("timezone")))
+                .query((rs, row) -> new ActiveVersion(rs.getLong("id"), rs.getString("timezone"), rs.getString("name"),
+                        rs.getString("kind")))
                 .optional();
     }
 

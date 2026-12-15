@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -24,8 +25,9 @@ import pt.emlinha.network.TripPlan;
 import pt.emlinha.shared.PublicId;
 
 /**
- * Keeps one immutable {@link Timetable} per operator, built at startup and rebuilt after each activation of a
- * new network version. Readers never block: a rebuild swaps the operator's entry atomically.
+ * Keeps one immutable {@link Timetable} and its {@link NetworkViews} per operator, built at startup and rebuilt
+ * after each activation of a new network version. Readers never block: a rebuild swaps the operator's entry
+ * atomically, so schedules and catalog always describe the same version.
  */
 @Service
 class SchedulesIndex implements Schedules {
@@ -34,7 +36,7 @@ class SchedulesIndex implements Schedules {
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Europe/Lisbon");
 
     /** The version id orders concurrent rebuilds: an older version never replaces a newer one. */
-    private record Entry(long feedVersionId, Timetable timetable) {
+    private record Entry(long feedVersionId, Timetable timetable, NetworkViews views) {
     }
 
     private final ActiveFeedRepository feeds;
@@ -66,11 +68,29 @@ class SchedulesIndex implements Schedules {
     void rebuild(String operatorSlug) {
         feeds.load(operatorSlug).ifPresentOrElse(active -> {
             Entry built = new Entry(active.feedVersionId(),
-                    new Timetable(operatorSlug, active.feed(), devCalendarShift));
+                    new Timetable(operatorSlug, active.feed(), devCalendarShift),
+                    NetworkViewsBuilder.build(operatorSlug, active.operatorName(), active.operatorKind(),
+                            active.feed()));
             timetables.merge(operatorSlug, built,
                     (current, candidate) -> candidate.feedVersionId() >= current.feedVersionId() ? candidate : current);
             log.info("Schedules of operator {} built from feed version {}", operatorSlug, active.feedVersionId());
         }, () -> timetables.remove(operatorSlug));
+    }
+
+    /** Feed version the operator's current entry was built from. */
+    OptionalLong builtVersion(String operatorSlug) {
+        Entry entry = timetables.get(operatorSlug);
+        return entry == null ? OptionalLong.empty() : OptionalLong.of(entry.feedVersionId());
+    }
+
+    Optional<NetworkViews> views(String operatorSlug) {
+        return Optional.ofNullable(timetables.get(operatorSlug)).map(Entry::views);
+    }
+
+    /** Views of every operator with a built network, ordered by operator slug. */
+    List<NetworkViews> allViews() {
+        return timetables.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(entry -> entry.getValue().views()).toList();
     }
 
     @Override

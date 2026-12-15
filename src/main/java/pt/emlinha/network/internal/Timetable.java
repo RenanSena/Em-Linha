@@ -28,9 +28,10 @@ import pt.emlinha.shared.Polyline;
 import pt.emlinha.shared.PublicId;
 
 /**
- * Immutable scheduled service of one operator's network version, indexed by stop ({@code callsByStop}) and by
- * trip ({@code callsByTrip}). Clock times are seconds since "noon minus 12 h" of the service date in the feed's
- * time zone, which keeps times past 24:00 and daylight-saving days correct. Ids are GTFS ids of this operator.
+ * Immutable scheduled service of one operator's network version, indexed by trip ({@code callsByTrip}) and by
+ * stop, boardable calls only ({@code callsByStop}). Clock times are seconds since "noon minus 12 h" of the
+ * service date in the feed's time zone, which keeps times past 24:00 and daylight-saving days correct.
+ * Ids are GTFS ids of this operator.
  */
 final class Timetable {
 
@@ -62,12 +63,17 @@ final class Timetable {
         for (StopTime call : feed.stopTimes()) {
             if (trips.containsKey(call.tripId()) && stops.containsKey(call.stopId())) {
                 callsByTrip.computeIfAbsent(call.tripId(), key -> new ArrayList<>()).add(call);
-                callsByStop.computeIfAbsent(call.stopId(), key -> new ArrayList<>()).add(call);
             }
         }
         callsByTrip.values().forEach(calls -> calls.sort(Comparator.comparingInt(StopTime::stopSequence)));
-        callsByTrip.keySet().removeIf(tripId -> callsByTrip.get(tripId).size() < 2);
-        callsByStop.values().forEach(calls -> calls.removeIf(call -> !callsByTrip.containsKey(call.tripId())));
+        callsByTrip.values().removeIf(calls -> calls.size() < 2);
+        callsByTrip.values().forEach(this::indexBoardableCalls);
+    }
+
+    /** Only calls where passengers can board: pickup allowed and not the trip's last stop. */
+    private void indexBoardableCalls(List<StopTime> tripCalls) {
+        tripCalls.subList(0, tripCalls.size() - 1).stream().filter(StopTime::pickup)
+                .forEach(call -> callsByStop.computeIfAbsent(call.stopId(), key -> new ArrayList<>()).add(call));
     }
 
     Optional<TripPlan> trip(String tripId) {
@@ -111,7 +117,7 @@ final class Timetable {
                 .plusSeconds(secondsSinceServiceMidnight - HALF_DAY_SECONDS);
     }
 
-    /** Calls at the stop whose scheduled departure is in [from, to), ordered by departure. */
+    /** Boardable calls at the stop whose scheduled departure is in [from, to), ordered by departure. */
     List<ScheduledCall> callsAt(String stopId, Instant from, Instant to) {
         List<StopTime> calls = callsByStop.getOrDefault(stopId, List.of());
         if (calls.isEmpty() || !from.isBefore(to)) {
@@ -144,7 +150,7 @@ final class Timetable {
         datesAround(LocalDate.ofInstant(now, zone), 1, 1).forEach(date -> {
             for (StopTime boarding : callsByStop.getOrDefault(fromStopId, List.of())) {
                 Trip trip = trips.get(boarding.tripId());
-                if (!boarding.pickup() || !calendar.runs(trip.serviceId(), date)) {
+                if (!calendar.runs(trip.serviceId(), date)) {
                     continue;
                 }
                 Instant departure = toInstant(date, boarding.departureS());

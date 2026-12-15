@@ -75,6 +75,29 @@ class TimetableTest {
     }
 
     @Test
+    void terminusAndDropOffOnlyStopsYieldNoCall() throws IOException {
+        Map<String, String> tables = new LinkedHashMap<>();
+        tables.put("routes", "route_id,route_type\nr,3");
+        tables.put("trips", "route_id,service_id,trip_id\nr,s,t");
+        tables.put("calendar_dates", "service_id,date,exception_type\ns,20261215,1");
+        tables.put("stops", "stop_id,stop_name,stop_lat,stop_lon\na,A,39,-9\nb,B,39,-8.9\nc,C,39,-8.8");
+        tables.put("stop_times", """
+                trip_id,stop_id,stop_sequence,arrival_time,departure_time,pickup_type,drop_off_type
+                t,a,1,08:00:00,08:00:00,0,1
+                t,b,2,08:05:00,08:05:00,1,0
+                t,c,3,08:10:00,08:10:00,0,0
+                """);
+        Timetable timetable = new Timetable("op",
+                GtfsReader.read(GtfsZipFixture.write(dir.resolve("pickup.zip"), tables), Set.of()), false);
+        Instant from = Instant.parse("2026-12-15T00:00:00Z");
+        Instant to = Instant.parse("2026-12-16T00:00:00Z");
+
+        assertThat(timetable.callsAt("a", from, to)).hasSize(1);
+        assertThat(timetable.callsAt("b", from, to)).isEmpty();
+        assertThat(timetable.callsAt("c", from, to)).isEmpty();
+    }
+
+    @Test
     void resolveServiceDateWithoutStartDate() throws IOException {
         assertThat(afterMidnightFeed().resolveServiceDate("t", Instant.parse("2026-12-15T00:10:00Z")))
                 .contains(LocalDate.of(2026, 12, 14));

@@ -25,7 +25,10 @@ public interface Schedules {
     /** "Noon minus 12 h" of {@code serviceDate} in the feed's time zone, plus the given seconds. */
     Instant toInstant(String operatorSlug, LocalDate serviceDate, int secondsSinceServiceMidnight);
 
-    /** Calls at the stop whose scheduled departure is in [from, to), ordered by departure. */
+    /**
+     * Boardable calls at the stop whose scheduled departure is in [from, to), ordered by departure. Calls where
+     * pickup is not allowed (drop-off-only stops) and each trip's last stop are excluded.
+     */
     List<ScheduledCall> callsAt(PublicId stopId, Instant from, Instant to);
 
     /** Up to 40 direct rides leaving {@code from} within 24 h of {@code now}; any destination when {@code to} is null. */
