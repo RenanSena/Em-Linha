@@ -10,12 +10,17 @@ import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import pt.emlinha.api.model.Vehicle;
 import pt.emlinha.live.VehicleRemoved;
 import pt.emlinha.live.VehicleState;
 import pt.emlinha.live.VehicleStateChanged;
@@ -252,6 +257,54 @@ class VehicleStreamHubTest {
     }
 
     @Test
+    void updateNotNewerThanTheLastSentIsDropped() {
+        FakeEmitter emitter = lineSubscription();
+        Instant observed = START.plusSeconds(30);
+
+        hub.onVehicleStateChanged(changedAt("bus-1", INSIDE, observed));
+        clock.set(START.plusSeconds(10));
+        hub.onVehicleStateChanged(changedAt("bus-1", INSIDE, observed));
+        clock.set(START.plusSeconds(20));
+        hub.onVehicleStateChanged(changedAt("bus-1", INSIDE, observed.minusSeconds(5)));
+        clock.set(START.plusSeconds(30));
+        hub.onVehicleStateChanged(changedAt("bus-1", INSIDE, observed.plusSeconds(1)));
+        hub.ping();
+
+        awaitPing(emitter);
+        assertThat(emitter.sent().stream().filter(e -> e.contains("event:vehicle\n"))).hasSize(2);
+    }
+
+    @Test
+    void heldUpdateIsNeverReplacedByAnOlderOne() {
+        FakeEmitter emitter = lineSubscription();
+
+        hub.onVehicleStateChanged(changedAt("bus-1", INSIDE, START));
+        clock.set(START.plusSeconds(2));
+        hub.onVehicleStateChanged(changedAt("bus-1", new GeoPoint(39.747, -8.807), START.plusSeconds(2)));
+        hub.onVehicleStateChanged(changedAt("bus-1", new GeoPoint(39.746, -8.806), START.plusSeconds(1)));
+        clock.set(START.plusSeconds(6));
+        hub.ping();
+
+        awaitPing(emitter);
+        assertThat(emitter.sent()).hasSize(3);
+        assertThat(emitter.sent().get(1)).contains("event:vehicle\n").contains("39.747");
+    }
+
+    @Test
+    void removalAlwaysPassesAndResetsTheObservationOrder() {
+        FakeEmitter emitter = lineSubscription();
+
+        hub.onVehicleStateChanged(changedAt("bus-1", INSIDE, START.plusSeconds(30)));
+        hub.onVehicleRemoved(removed("bus-1", LINE, INSIDE));
+        hub.onVehicleStateChanged(changedAt("bus-1", INSIDE, START.plusSeconds(10)));
+        hub.ping();
+
+        awaitPing(emitter);
+        assertThat(emitter.sent().stream().filter(e -> e.contains("event:")).count()).isEqualTo(3);
+        assertThat(emitter.sent().get(1)).contains("event:vehicle-removed\n");
+    }
+
+    @Test
     void removalDiscardsHeldUpdate() {
         FakeEmitter emitter = lineSubscription();
 
@@ -266,32 +319,65 @@ class VehicleStreamHubTest {
     }
 
     @Test
-    @Timeout(60)
-    void removalRacingWithFlushNeverLeavesGhost() throws Exception {
-        FakeEmitter emitter = lineSubscription();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
-        Instant base = START;
-        for (int round = 0; round < 300; round++) {
-            base = base.plusSeconds(100);
-            clock.set(base);
-            hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
-            clock.set(base.plusSeconds(1));
-            hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
-            clock.set(base.plusSeconds(6));
-            var flush = pool.submit(hub::ping);
-            var removal = pool.submit(() -> hub.onVehicleRemoved(removed("bus-1", LINE, INSIDE)));
-            flush.get();
-            removal.get();
-            // A marker ping goes through the same FIFO outbox: once it is out, everything before it is.
-            long pingsBefore = emitter.sent().stream().filter(e -> e.startsWith(":ping")).count();
-            hub.ping();
+    @Timeout(30)
+    void removalCannotOvertakeAFlushInProgress() throws Exception {
+        Instant heldObservedAt = START.plusSeconds(1);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        // Blocks only while mapping the held update, i.e. inside the subscription monitor during the flush.
+        ApiMapper blockingMapper = new ApiMapper() {
+            @Override
+            Vehicle toVehicle(VehicleState state, Instant now) {
+                if (state.observedAt().equals(heldObservedAt)) {
+                    entered.countDown();
+                    try {
+                        proceed.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return super.toVehicle(state, now);
+            }
+        };
+        VehicleStreamHub raceHub = new VehicleStreamHub(blockingMapper, clock, 10, () -> {
+            FakeEmitter emitter = new FakeEmitter();
+            emitters.add(emitter);
+            return emitter;
+        });
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            raceHub.subscribeToLine(LINE);
+            FakeEmitter emitter = emitters.getLast();
+            raceHub.onVehicleStateChanged(changedAt("bus-1", INSIDE, START));
+            await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().size() == 1);
+            emitter.sent().clear();
+            clock.set(START.plusSeconds(1));
+            raceHub.onVehicleStateChanged(changedAt("bus-1", INSIDE, heldObservedAt)); // inside the throttle: held
+
+            clock.set(START.plusSeconds(6));
+            Future<?> flush = pool.submit(raceHub::ping);
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            AtomicReference<Thread> removalThread = new AtomicReference<>();
+            Future<?> removal = pool.submit(() -> {
+                removalThread.set(Thread.currentThread());
+                raceHub.onVehicleRemoved(removed("bus-1", LINE, INSIDE));
+            });
             await().atMost(Duration.ofSeconds(5)).until(() ->
-                    emitter.sent().stream().filter(e -> e.startsWith(":ping")).count() > pingsBefore);
-            List<String> events = emitter.sent().stream().filter(e -> e.contains("event:")).toList();
-            assertThat(events).as("round %d", round).isNotEmpty();
-            assertThat(events.getLast()).as("round %d", round).contains("event:vehicle-removed\n");
+                    removalThread.get() != null && removalThread.get().getState() == Thread.State.BLOCKED);
+
+            proceed.countDown();
+            flush.get(5, TimeUnit.SECONDS);
+            removal.get(5, TimeUnit.SECONDS);
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().stream()
+                    .filter(e -> e.contains("event:")).count() == 2);
+            assertThat(emitter.sent().stream().filter(e -> e.contains("event:"))
+                    .map(e -> e.lines().findFirst().orElse("")))
+                    .containsExactly("event:vehicle", "event:vehicle-removed");
+        } finally {
+            pool.shutdownNow();
+            raceHub.close();
         }
-        pool.shutdownNow();
     }
 
     @Test
@@ -302,6 +388,22 @@ class VehicleStreamHubTest {
 
         assertThat(hub.subscriptionCount()).isZero();
         assertThat(emitter.completions()).isEqualTo(1);
+    }
+
+    @Test
+    @Timeout(10)
+    void contextClosedCompletesStreamsWithoutBlockingEvenWhenCompleteBlocks() {
+        FakeEmitter blocked = lineSubscription();
+        blocked.blockSends();
+        FakeEmitter open = bboxSubscription();
+
+        long startNanos = System.nanoTime();
+        hub.onContextClosed();
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+
+        assertThat(elapsedMillis).isLessThan(500);
+        assertThat(hub.subscriptionCount()).isZero();
+        await().atMost(Duration.ofSeconds(5)).until(() -> open.completions() == 1);
     }
 
     @Test
@@ -355,6 +457,16 @@ class VehicleStreamHubTest {
     private VehicleStateChanged changed(String vehicleRef, PublicId line, GeoPoint position) {
         return new VehicleStateChanged(new VehicleState("mobilis:" + vehicleRef, "mobilis", line, null, null,
                 position, null, clock.instant(), new Confidence(0.8), null, null, null, 1L));
+    }
+
+    /** The ping goes through the same FIFO outbox: once it is out, everything queued before it is. */
+    private void awaitPing(FakeEmitter emitter) {
+        await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().stream().anyMatch(e -> e.startsWith(":ping")));
+    }
+
+    private VehicleStateChanged changedAt(String vehicleRef, GeoPoint position, Instant observedAt) {
+        return new VehicleStateChanged(new VehicleState("mobilis:" + vehicleRef, "mobilis", LINE, null, null,
+                position, null, observedAt, new Confidence(0.8), null, null, null, 1L));
     }
 
     private VehicleRemoved removed(String vehicleRef, PublicId line, GeoPoint lastPosition) {

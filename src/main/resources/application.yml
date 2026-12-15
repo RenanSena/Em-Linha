@@ -12,6 +12,10 @@ spring:
   threads:
     virtual:
       enabled: true
+  mvc:
+    # 405, 415, malformed JSON and unknown paths answer application/problem+json, like ProblemDetailsAdvice.
+    problemdetails:
+      enabled: true
   modulith:
     events:
       # Only @ApplicationModuleListener (durable, e.g. the NetworkVersionActivated consumer) writes registry rows.

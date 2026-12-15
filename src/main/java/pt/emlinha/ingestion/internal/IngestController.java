@@ -25,14 +25,15 @@ class IngestController implements IngestApi {
     private final IngestionMetrics metrics;
     private final ApplicationEventPublisher events;
     private final TransactionTemplate transactions;
-    private final Clock clock = Clock.systemUTC();
+    private final Clock clock;
 
     IngestController(PositionValidator validator, IngestionMetrics metrics, ApplicationEventPublisher events,
-                     TransactionTemplate transactions) {
+                     TransactionTemplate transactions, Clock clock) {
         this.validator = validator;
         this.metrics = metrics;
         this.events = events;
         this.transactions = transactions;
+        this.clock = clock;
     }
 
     @Override

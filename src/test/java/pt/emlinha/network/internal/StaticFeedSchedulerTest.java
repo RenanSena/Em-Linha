@@ -66,6 +66,20 @@ class StaticFeedSchedulerTest {
         });
     }
 
+    @Test
+    void malformedUrlNeverReachesTheLogs() {
+        Source bad = new Source(3, "bad-url", "op-3", SourceType.GTFS_STATIC, new Confidence(1.0),
+                JSON.createObjectNode().put("url", "http://exa mple.org/gtfs.zip?apikey=SECRET-KEY"));
+        var scheduler = new StaticFeedScheduler(registryOf(bad), importer);
+
+        scheduler.importAll();
+
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.WARN).singleElement().satisfies(event -> {
+            assertThat(event.getFormattedMessage()).contains("bad-url").doesNotContain("SECRET-KEY");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+    }
+
     private static Source fileSource(long id, String slug, Path file) {
         return new Source(id, slug, "op-" + id, SourceType.GTFS_STATIC, new Confidence(1.0),
                 JSON.createObjectNode().put("file", file.toString()));

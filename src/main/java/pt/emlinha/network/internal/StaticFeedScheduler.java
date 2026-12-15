@@ -57,7 +57,9 @@ class StaticFeedScheduler {
                 log.warn("GTFS import interrupted while processing source {}, stopping", source.slug());
                 return;
             } catch (Exception e) {
-                log.warn("GTFS import failed for source {}: {}", source.slug(), e.toString(), e);
+                // Only our own messages are logged: those of other exceptions can quote the (key-bearing) URL.
+                log.warn("GTFS import failed for source {}: {}", source.slug(),
+                        e instanceof SafeMessageException ? e.getMessage() : e.getClass().getSimpleName());
             }
         }
     }
@@ -66,7 +68,7 @@ class StaticFeedScheduler {
         JsonNode url = source.config().path("url");
         JsonNode file = source.config().path("file");
         if (url.isMissingNode() == file.isMissingNode()) {
-            throw new IllegalArgumentException("Exactly one of 'url' or 'file' must be configured");
+            throw new SafeMessageException("Exactly one of 'url' or 'file' must be configured");
         }
         if (!file.isMissingNode()) {
             Path path = Path.of(file.asString());
@@ -80,7 +82,7 @@ class StaticFeedScheduler {
         }
         Path temp = Files.createTempFile("gtfs-" + source.slug() + "-", ".zip");
         try {
-            download(url.asString(), temp);
+            download(parse(url.asString()), temp);
             importer.importFeed(source, temp);
         } finally {
             Files.deleteIfExists(temp);
@@ -88,16 +90,32 @@ class StaticFeedScheduler {
     }
 
     /** Host and path only: query strings may carry API keys. */
-    private static String redact(String url) {
-        URI uri = URI.create(url);
+    private static String redact(URI uri) {
         return uri.getHost() + uri.getPath();
     }
 
-    private void download(String url, Path target) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT).GET().build();
+    /** A malformed URL is rethrown without it: the parser's message quotes the input, which may hold a key. */
+    private static URI parse(String url) {
+        try {
+            return URI.create(url);
+        } catch (IllegalArgumentException e) {
+            throw new SafeMessageException("Configured GTFS url is not a valid URI");
+        }
+    }
+
+    /** Its message is built here, never from input, so it is safe to log. */
+    private static final class SafeMessageException extends RuntimeException {
+
+        SafeMessageException(String message) {
+            super(message);
+        }
+    }
+
+    private void download(URI url, Path target) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(url).timeout(TIMEOUT).GET().build();
         HttpResponse<Path> response = http.send(request, HttpResponse.BodyHandlers.ofFile(target));
         if (response.statusCode() != 200) {
-            throw new IOException("Download of " + redact(url) + " returned HTTP " + response.statusCode());
+            throw new SafeMessageException("Download of " + redact(url) + " returned HTTP " + response.statusCode());
         }
     }
 }

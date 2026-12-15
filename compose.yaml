@@ -13,6 +13,8 @@ services:
       retries: 12
   api:
     build: .
+    # Room for the graceful shutdown: in-flight requests finish, SSE streams are completed on context close.
+    stop_grace_period: 30s
     ports: ["127.0.0.1:8080:8080"]
     environment:
       DB_URL: jdbc:postgresql://db:5432/transit

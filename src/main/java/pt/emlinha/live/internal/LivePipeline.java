@@ -110,7 +110,7 @@ class LivePipeline {
                 registry.update(vehicleId, report.observedAt(), previous -> VehicleTracker.track(previous, report,
                                 batch.operatorSlug(), batch.confidence(), batch.sourceId(), schedules))
                         .ifPresentOrElse(result -> tracked.add(new Tracked(report, result)),
-                                () -> dropped("out_of_order", 1));
+                                () -> dropped(registry.isStale(report.observedAt()) ? "stale" : "out_of_order", 1));
             } catch (RuntimeException e) {
                 dropped("tracking_error", 1);
                 log.warn("Could not track vehicle {} from source {}: {}", vehicleId, batch.sourceSlug(), e.toString());

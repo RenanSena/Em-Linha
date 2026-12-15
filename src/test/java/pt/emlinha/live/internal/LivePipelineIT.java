@@ -295,6 +295,19 @@ class LivePipelineIT {
     }
 
     @Test
+    void observationAlreadyOlderThanTheStaleLimitIsDroppedAsStale() {
+        clock.set(at(8, 6, 10));
+        double staleBefore = droppedFor("stale");
+
+        publish(report("bus-old", AFTER_B, at(8, 6, 10).minusSeconds(121)));
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(droppedFor("stale")).isEqualTo(staleBefore + 1));
+        assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId).doesNotContain("mobilis:bus-old");
+        assertThat(positionLogRows("bus-old")).isZero();
+    }
+
+    @Test
     void failingInMemoryConsumerDoesNotStopTheBatch() {
         clock.set(at(8, 6, 10));
         double failuresBefore = count("emlinha.live.listener_failures");
@@ -365,6 +378,11 @@ class LivePipelineIT {
                 select count(*) from position_log p join vehicle_source_ref r on r.vehicle_id = p.vehicle_id
                 where r.external_ref = :ref
                 """).param("ref", vehicleRef).query(Long.class).single();
+    }
+
+    private double droppedFor(String reason) {
+        Counter counter = meters.find("emlinha.live.dropped").tag("reason", reason).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private double dropped() {

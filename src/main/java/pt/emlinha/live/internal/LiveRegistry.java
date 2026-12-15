@@ -42,10 +42,14 @@ class LiveRegistry {
 
     /**
      * Runs the tracker on the vehicle's previous state, serialized with any other update of the same vehicle.
-     * Empty, and the vehicle unchanged, when {@code observedAt} is not after the vehicle's last observation.
+     * Empty, and the vehicle unchanged, when {@code observedAt} is already {@linkplain #isStale stale} or is not
+     * after the vehicle's last observation.
      */
     Optional<TrackingResult> update(String vehicleId, Instant observedAt,
                                     Function<@Nullable TrackedVehicle, TrackingResult> tracker) {
+        if (isStale(observedAt)) {
+            return Optional.empty();
+        }
         TrackingResult[] result = new TrackingResult[1];
         vehicles.compute(vehicleId, (key, current) -> {
             if (current != null && !observedAt.isAfter(current.state().observedAt())) {
@@ -56,6 +60,11 @@ class LiveRegistry {
             return new Entry(tracked.next(), tracked.state());
         });
         return Optional.ofNullable(result[0]);
+    }
+
+    /** An observation older than {@link #STALE_AFTER} would be swept at once: it must not flash on the map. */
+    boolean isStale(Instant observedAt) {
+        return observedAt.isBefore(clock.instant().minus(STALE_AFTER));
     }
 
     List<VehicleState> onLine(PublicId lineId) {

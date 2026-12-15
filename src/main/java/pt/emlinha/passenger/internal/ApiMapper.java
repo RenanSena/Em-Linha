@@ -71,7 +71,7 @@ class ApiMapper {
     private Arrival toArrival(ArrivalView view, Map<PublicId, LineSummary> linesById) {
         ScheduledCall call = view.call();
         LineSummary line = linesById.get(call.lineId());
-        String destination = call.lastStopName() != null ? call.lastStopName() : call.headsign();
+        String destination = call.headsign() != null ? call.headsign() : call.lastStopName();
         return new Arrival(call.tripId().value(), call.lineId().value(),
                 line == null ? "" : line.shortName(),
                 line == null ? LineSummary.UNKNOWN_ROUTE_TYPE : line.routeType(),

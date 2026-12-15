@@ -1,6 +1,8 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
 COPY pom.xml .
+# Dependency layer: cached until pom.xml changes, so a source edit does not download the world again.
+RUN mvn -B dependency:go-offline
 COPY api api
 COPY src src
 RUN mvn -B -DskipTests package

@@ -153,7 +153,7 @@ class PassengerApiIT {
                 .andExpect(jsonPath("$.line.id").value("mobilis:r1"))
                 .andExpect(jsonPath("$.directions.length()").value(1))
                 .andExpect(jsonPath("$.directions[0].directionId").value(0))
-                .andExpect(jsonPath("$.directions[0].headsign").value("Charlie"))
+                .andExpect(jsonPath("$.directions[0].headsign").value("Charlie Terminal"))
                 .andExpect(jsonPath("$.directions[0].shape").value(expectedShape))
                 .andExpect(jsonPath("$.directions[0].stops.length()").value(3));
     }
@@ -191,7 +191,7 @@ class PassengerApiIT {
                 .andExpect(jsonPath("$.arrivals[0].delaySeconds").value(120))
                 .andExpect(jsonPath("$.arrivals[0].lineShortName").value("1"))
                 .andExpect(jsonPath("$.arrivals[0].routeType").value(3))
-                .andExpect(jsonPath("$.arrivals[0].destination").value("Charlie"))
+                .andExpect(jsonPath("$.arrivals[0].destination").value("Charlie Terminal"))
                 .andExpect(jsonPath("$.arrivals[1].status").value("SCHEDULED"))
                 .andExpect(jsonPath("$.arrivals[1].tripId").value("mobilis:t2"))
                 .andExpect(jsonPath("$.arrivals[1].delaySeconds").doesNotExist())
@@ -310,8 +310,8 @@ class PassengerApiIT {
                 """);
         tables.put("trips", """
                 route_id,service_id,trip_id,shape_id,trip_headsign,direction_id
-                r1,svc,t1,s0,Charlie,0
-                r1,svc,t2,s0,Charlie,0
+                r1,svc,t1,s0,Charlie Terminal,0
+                r1,svc,t2,s0,Charlie Terminal,0
                 """);
         tables.put("stop_times", """
                 trip_id,stop_id,stop_sequence,arrival_time,departure_time

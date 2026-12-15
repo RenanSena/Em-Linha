@@ -8,8 +8,6 @@ import pt.emlinha.shared.Polyline;
 final class ShapeMatcher {
 
     static final double OFF_ROUTE_METERS = 100;
-    /** Regressions up to this size are GPS noise. */
-    static final double GPS_NOISE_METERS = 50;
 
     /** {@code progressMeters} is null when off route and there was no previous progress. */
     record Match(boolean offRoute, @Nullable Double progressMeters) {
@@ -26,15 +24,8 @@ final class ShapeMatcher {
         return new Match(false, monotonic(projection.alongMeters(), previousProgress));
     }
 
+    /** Progress never decreases within a trip: a regression, noise or not, keeps the previous progress. */
     private static double monotonic(double projected, @Nullable Double previousProgress) {
-        if (previousProgress == null || projected >= previousProgress) {
-            return projected;
-        }
-        double regression = previousProgress - projected;
-        if (regression <= GPS_NOISE_METERS) {
-            return previousProgress;
-        }
-        // Larger regressions within the same trip are ignored too: progress never decreases in a trip.
-        return previousProgress;
+        return previousProgress == null ? projected : Math.max(projected, previousProgress);
     }
 }

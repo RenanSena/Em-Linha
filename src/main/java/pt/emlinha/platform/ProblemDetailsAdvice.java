@@ -3,6 +3,8 @@ package pt.emlinha.platform;
 import java.util.List;
 import java.util.NoSuchElementException;
 import jakarta.validation.ConstraintViolationException;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -22,6 +24,9 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
  * names; other exceptions fall through to Spring Boot's default handling.
  */
 @RestControllerAdvice
+// Ahead of Boot's ProblemDetailsExceptionHandler (spring.mvc.problemdetails.enabled), which also handles some of the
+// exceptions below with its own, less caller-friendly details; it keeps the rest (405, 415, bad JSON, 404).
+@Order(Ordered.HIGHEST_PRECEDENCE)
 class ProblemDetailsAdvice {
 
   private static final String VALIDATION_DETAIL = "Validation failed";

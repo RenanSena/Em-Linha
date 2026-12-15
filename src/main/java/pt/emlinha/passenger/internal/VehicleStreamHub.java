@@ -17,6 +17,7 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -149,12 +150,19 @@ class VehicleStreamHub {
         }
     }
 
+    /**
+     * Graceful shutdown waits for in-flight requests, and an SSE stream lasts up to {@link #EMITTER_TIMEOUT}. The
+     * context-closed event comes before the web server's graceful phase, so the streams are completed here (on the
+     * sender threads, never blocking the closing thread) and the shutdown is not held by them.
+     */
+    @EventListener(ContextClosedEvent.class)
+    void onContextClosed() {
+        completeAll();
+    }
+
     @PreDestroy
     void close() {
-        for (Subscription subscription : subscriptions) {
-            release(subscription);
-            completeAsync(subscription);
-        }
+        completeAll();
         sender.shutdown();
         try {
             if (!sender.awaitTermination(CLOSE_GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
@@ -163,6 +171,13 @@ class VehicleStreamHub {
         } catch (InterruptedException e) {
             sender.shutdownNow();
             Thread.currentThread().interrupt();
+        }
+    }
+
+    private void completeAll() {
+        for (Subscription subscription : subscriptions) {
+            release(subscription);
+            completeAsync(subscription);
         }
     }
 
