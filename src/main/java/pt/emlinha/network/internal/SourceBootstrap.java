@@ -50,7 +50,22 @@ class SourceBootstrap implements ApplicationRunner {
                 upserted++;
             }
         }
-        log.info("Upserted {} configured sources", upserted);
+        int removed = disableUnconfigured();
+        log.info("Upserted {} configured sources, disabled {} no longer configured", upserted, removed);
+    }
+
+    /**
+     * A source removed from the YAML must stop ingesting and its key stop authenticating. An empty configuration
+     * disables every source ({@code <> all('{}')} holds for every slug).
+     */
+    private int disableUnconfigured() {
+        String[] configured = properties.sources().stream().map(SourceDefinition::slug).toArray(String[]::new);
+        return jdbc.sql("""
+                        update source set enabled = false, api_key_hash = null
+                        where slug <> all(cast(:configured as text[])) and (enabled or api_key_hash is not null)
+                        """)
+                .param("configured", configured)
+                .update();
     }
 
     /** Lowercase hex SHA-256, or null when blank or malformed (the value itself is never logged). */
