@@ -15,6 +15,15 @@ class BoundingBoxTest {
     }
 
     @Test
+    void containsPointsInsideAndOnEdgesOnly() {
+        BoundingBox box = new BoundingBox(-8.81, 39.74, -8.80, 39.75);
+        assertEquals(true, box.contains(new pt.emlinha.shared.GeoPoint(39.745, -8.805)));
+        assertEquals(true, box.contains(new pt.emlinha.shared.GeoPoint(39.74, -8.81)));
+        assertEquals(false, box.contains(new pt.emlinha.shared.GeoPoint(39.751, -8.805)));
+        assertEquals(false, box.contains(new pt.emlinha.shared.GeoPoint(39.745, -8.799)));
+    }
+
+    @Test
     void acceptsSpanOfExactlyHalfDegree() {
         BoundingBox.parse("-9,39,-8.5,39.5");
     }

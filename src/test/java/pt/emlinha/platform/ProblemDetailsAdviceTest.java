@@ -61,6 +61,16 @@ class ProblemDetailsAdviceTest {
   }
 
   @Test
+  void streamCapacityBecomesServiceUnavailableWithRetryAfter() throws Exception {
+    mockMvc.perform(get("/test/capacity"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Retry-After", "30"))
+        .andExpect(jsonPath("$.status").value(503))
+        .andExpect(jsonPath("$.detail").value("Service temporarily unavailable"));
+  }
+
+  @Test
   void validationErrorBecomesBadRequestWithFieldNames() throws Exception {
     mockMvc.perform(post("/test/validate").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}"))
         .andExpect(status().isBadRequest())
@@ -122,6 +132,11 @@ class ProblemDetailsAdviceTest {
     @GetMapping("/test/plain-illegal")
     String plainIllegal() {
       throw new IllegalArgumentException("leaky-stored-value");
+    }
+
+    @GetMapping("/test/capacity")
+    String capacity() {
+      throw new pt.emlinha.shared.StreamCapacityExceededException();
     }
 
     @GetMapping("/test/missing")

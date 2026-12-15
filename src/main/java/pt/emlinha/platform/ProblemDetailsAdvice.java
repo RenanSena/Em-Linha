@@ -3,8 +3,10 @@ package pt.emlinha.platform;
 import java.util.List;
 import java.util.NoSuchElementException;
 import jakarta.validation.ConstraintViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import pt.emlinha.shared.InvalidRequestException;
+import pt.emlinha.shared.StreamCapacityExceededException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 /**
@@ -23,6 +26,8 @@ class ProblemDetailsAdvice {
 
   private static final String VALIDATION_DETAIL = "Validation failed";
   private static final String NOT_FOUND_DETAIL = "Resource not found";
+  private static final String UNAVAILABLE_DETAIL = "Service temporarily unavailable";
+  private static final String RETRY_AFTER_SECONDS = "30";
 
   @ExceptionHandler(InvalidRequestException.class)
   ProblemDetail handleInvalidRequest(InvalidRequestException exception) {
@@ -61,6 +66,13 @@ class ProblemDetailsAdvice {
   ProblemDetail handleNotFound(NoSuchElementException exception) {
     // Message not echoed: it may come from Optional.get() or library code and is not caller-safe.
     return problem(HttpStatus.NOT_FOUND, NOT_FOUND_DETAIL);
+  }
+
+  @ExceptionHandler(StreamCapacityExceededException.class)
+  ResponseEntity<ProblemDetail> handleStreamCapacity(StreamCapacityExceededException exception) {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+        .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+        .body(problem(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE_DETAIL));
   }
 
   private static ProblemDetail problem(HttpStatus status, String detail) {

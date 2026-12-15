@@ -1,6 +1,7 @@
 package pt.emlinha.passenger.internal;
 
 import java.util.regex.Pattern;
+import pt.emlinha.shared.GeoPoint;
 import pt.emlinha.shared.InvalidRequestException;
 
 /** Geographic query window, capped at 0.5 degrees per side. Parsed from {@code minLon,minLat,maxLon,maxLat}. */
@@ -39,6 +40,11 @@ public record BoundingBox(double minLon, double minLat, double maxLon, double ma
         }
         return new BoundingBox(parseNumber(parts[0]), parseNumber(parts[1]), parseNumber(parts[2]),
                 parseNumber(parts[3]));
+    }
+
+    /** Edges are inclusive. */
+    public boolean contains(GeoPoint point) {
+        return point.lon() >= minLon && point.lon() <= maxLon && point.lat() >= minLat && point.lat() <= maxLat;
     }
 
     private static double parseNumber(String part) {
