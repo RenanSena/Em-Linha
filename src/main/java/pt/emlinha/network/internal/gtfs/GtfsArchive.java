@@ -5,6 +5,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.function.Consumer;
@@ -34,9 +35,15 @@ final class GtfsArchive implements AutoCloseable {
     }
 
     private final ZipFile zip;
+    private final long maxTableBytes;
 
     GtfsArchive(Path file) throws IOException {
+        this(file, MAX_TABLE_BYTES);
+    }
+
+    GtfsArchive(Path file, long maxTableBytes) throws IOException {
         this.zip = new ZipFile(file.toFile());
+        this.maxTableBytes = maxTableBytes;
     }
 
     void forEachRow(String table, Consumer<Row> action) throws IOException {
@@ -44,12 +51,15 @@ final class GtfsArchive implements AutoCloseable {
         if (entry == null) {
             return;
         }
-        try (InputStream limited = new SizeLimitedInputStream(zip.getInputStream(entry), entry.getName());
+        try (InputStream limited = new SizeLimitedInputStream(zip.getInputStream(entry), entry.getName(), maxTableBytes);
              BufferedReader reader = new BufferedReader(new InputStreamReader(limited, StandardCharsets.UTF_8))) {
             skipBom(reader);
             try (CSVParser csv = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get()
                     .parse(reader)) {
                 csv.forEach(record -> action.accept(new Row(record)));
+            } catch (UncheckedIOException e) {
+                // commons-csv wraps I/O errors raised while iterating records
+                throw e.getCause();
             }
         }
     }
@@ -69,11 +79,13 @@ final class GtfsArchive implements AutoCloseable {
     private static final class SizeLimitedInputStream extends FilterInputStream {
 
         private final String entryName;
+        private final long limit;
         private long count;
 
-        SizeLimitedInputStream(InputStream in, String entryName) {
+        SizeLimitedInputStream(InputStream in, String entryName, long limit) {
             super(in);
             this.entryName = entryName;
+            this.limit = limit;
         }
 
         @Override
@@ -96,8 +108,8 @@ final class GtfsArchive implements AutoCloseable {
 
         private void add(int bytes) throws IOException {
             count += bytes;
-            if (count > MAX_TABLE_BYTES) {
-                throw new IOException("GTFS table " + entryName + " exceeds " + MAX_TABLE_BYTES
+            if (count > limit) {
+                throw new IOException("GTFS table " + entryName + " exceeds " + limit
                         + " uncompressed bytes");
             }
         }
