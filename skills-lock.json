@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "postgis": {
+      "commit": "aa6c17bbdf9b2cb9dedcdc98a647d01965771b68",
+      "computedHash": "8bc772b0cf02bada628d97d9f17d72a941e60f89a8deefde48e2964db835e799",
+      "skillPath": "doc/skills/postgis/SKILL.md",
+      "source": "postgis/postgis",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

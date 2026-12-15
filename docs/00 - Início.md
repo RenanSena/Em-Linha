@@ -35,7 +35,7 @@ Segundo cérebro do projeto. Toda decisão, pesquisa e combinação fica aqui an
 - Em aberto: [[pendencias]]
 - Design para implementação: [[2026-12-15-em-linha-v1-design]]
 - Planos: [[2026-12-15-em-linha-v1-backend]] (backend · 1 de 3)
-- Skill de domínio: `.claude/skills/referencia-gtfs` (fontes verificadas, regras GTFS decididas)
+- Skills do projeto: `.claude/skills/referencia-gtfs` (fontes verificadas, regras GTFS decididas) · `.claude/skills/postgis` (oficial PostGIS; versão fixada em `skills-lock.json`)
 
 ## Convenções
 

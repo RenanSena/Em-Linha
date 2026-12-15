@@ -25,6 +25,7 @@ tags: [plano, backend]
 - Docker tem de estar a correr para os testes de integração (Testcontainers, imagem `postgis/postgis:16-3.5-alpine`).
 - **Spring Boot 4 / Jackson 3:** a API do Jackson está em `tools.jackson.*` (não `com.fasterxml.jackson.*`); os starters são modulares (`spring-boot-starter-webmvc`, não `-web`; o Flyway exige `spring-boot-starter-flyway`); os testes de fatia vêm dos starters `-test` de cada módulo. Antes de usar uma API do Spring Boot 4, do Spring Modulith 2, do Spring Security 7 ou do Testcontainers 2, **consultar o context7** em vez de escrever de memória.
 - Regras de GTFS, das fontes portuguesas e de frescura: **skill `referencia-gtfs`** (`.claude/skills/referencia-gtfs/SKILL.md`).
+- SQL espacial: **skill `postgis`** (oficial da equipa PostGIS, `.claude/skills/postgis/SKILL.md`). Exemplo: vizinho mais próximo com `order by a <-> b limit 1`, nunca `min(ST_Distance)`. **Exceção decidida:** este projeto **fixa o tipo** das colunas (`geography(Point,4326)`, `geography(LineString,4326)`), contra a sugestão da skill, para a base rejeitar dados errados.
 - Os módulos só se acedem pela API pública (pacote raiz do módulo) ou por eventos; `ApplicationModules.verify()` tem de passar em todas as tasks.
 - IDs públicos na API: `{operatorSlug}:{gtfsId}` (ex.: `mobilis:L3`).
 - Frescura de posição: aceitar `observedAt` em `[now − 120 s, now + 30 s]`. Veículo sem posição há mais de 120 s sai do estado ao vivo.
