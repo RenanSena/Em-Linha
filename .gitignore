@@ -17,3 +17,4 @@ feeds/*
 .superpowers/
 docs/.obsidian/workspace*.json
 docs/.obsidian/cache
+.claude/worktrees/
