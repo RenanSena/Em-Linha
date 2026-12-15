@@ -11,6 +11,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import pt.emlinha.shared.InvalidRequestException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 /**
@@ -23,9 +24,9 @@ class ProblemDetailsAdvice {
   private static final String VALIDATION_DETAIL = "Validation failed";
   private static final String NOT_FOUND_DETAIL = "Resource not found";
 
-  @ExceptionHandler(IllegalArgumentException.class)
-  ProblemDetail handleIllegalArgument(IllegalArgumentException exception) {
-    // Our code throws these with caller-safe messages.
+  @ExceptionHandler(InvalidRequestException.class)
+  ProblemDetail handleInvalidRequest(InvalidRequestException exception) {
+    // Only this type carries a caller-safe message; other IllegalArgumentExceptions fall through to a 500.
     return problem(HttpStatus.BAD_REQUEST, exception.getMessage());
   }
 

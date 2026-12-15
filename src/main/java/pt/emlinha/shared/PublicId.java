@@ -25,8 +25,8 @@ public record PublicId(String operator, String localId) {
         return new PublicId(operator, localId);
     }
 
-    private static IllegalArgumentException invalidFormat() {
-        return new IllegalArgumentException("Invalid id format; expected operator:id");
+    private static InvalidRequestException invalidFormat() {
+        return new InvalidRequestException("Invalid id format; expected operator:id");
     }
 
     public String value() {

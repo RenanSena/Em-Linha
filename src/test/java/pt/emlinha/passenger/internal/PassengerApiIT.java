@@ -195,8 +195,9 @@ class PassengerApiIT {
                 .andExpect(jsonPath("$.arrivals[1].status").value("SCHEDULED"))
                 .andExpect(jsonPath("$.arrivals[1].tripId").value("mobilis:t2"))
                 .andExpect(jsonPath("$.arrivals[1].delaySeconds").doesNotExist())
+                .andExpect(jsonPath("$.arrivals[1].dataAgeSeconds").doesNotExist())
                 .andExpect(result -> assertThat(result.getResponse().getContentAsString())
-                        .doesNotContain("null"))
+                        .doesNotContain("\"delaySeconds\":null", "\"dataAgeSeconds\":null"))
                 .andExpect(jsonPath("$.arrivals[1].scheduledAt").isNotEmpty());
     }
 

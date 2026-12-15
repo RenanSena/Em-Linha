@@ -29,6 +29,12 @@ class BoundingBoxTest {
     }
 
     @Test
+    void constructorCannotBypassValidation() {
+        assertThrows(IllegalArgumentException.class, () -> new BoundingBox(0, 0, 5, 5));
+        assertThrows(IllegalArgumentException.class, () -> new BoundingBox(Double.NaN, 0, 0.1, 0.1));
+    }
+
+    @Test
     void rejectsNull() {
         assertThrows(IllegalArgumentException.class, () -> BoundingBox.parse(null));
     }

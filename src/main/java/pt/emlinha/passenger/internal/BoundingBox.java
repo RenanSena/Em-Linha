@@ -1,8 +1,9 @@
 package pt.emlinha.passenger.internal;
 
 import java.util.regex.Pattern;
+import pt.emlinha.shared.InvalidRequestException;
 
-/** Geographic query window. Parsed from {@code minLon,minLat,maxLon,maxLat}; capped at 0.5 degrees per side. */
+/** Geographic query window, capped at 0.5 degrees per side. Parsed from {@code minLon,minLat,maxLon,maxLat}. */
 public record BoundingBox(double minLon, double minLat, double maxLon, double maxLat) {
 
     static final double MAX_SPAN_DEGREES = 0.5;
@@ -10,46 +11,50 @@ public record BoundingBox(double minLon, double minLat, double maxLon, double ma
     private static final Pattern NUMBER = Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)");
     private static final String FORMAT_MESSAGE = "Invalid bbox; expected minLon,minLat,maxLon,maxLat";
 
+    public BoundingBox {
+        if (!finite(minLon, minLat, maxLon, maxLat)) {
+            throw new InvalidRequestException(FORMAT_MESSAGE);
+        }
+        if (Math.abs(minLat) > 90 || Math.abs(maxLat) > 90) {
+            throw new InvalidRequestException("Invalid bbox; latitude must be within [-90, 90]");
+        }
+        if (Math.abs(minLon) > 180 || Math.abs(maxLon) > 180) {
+            throw new InvalidRequestException("Invalid bbox; longitude must be within [-180, 180]");
+        }
+        if (minLon > maxLon || minLat > maxLat) {
+            throw new InvalidRequestException("Invalid bbox; minimum must not exceed maximum");
+        }
+        if (maxLon - minLon > MAX_SPAN_DEGREES || maxLat - minLat > MAX_SPAN_DEGREES) {
+            throw new InvalidRequestException("Invalid bbox; each side must span at most 0.5 degrees");
+        }
+    }
+
     public static BoundingBox parse(String value) {
         if (value == null) {
-            throw new IllegalArgumentException(FORMAT_MESSAGE);
+            throw new InvalidRequestException(FORMAT_MESSAGE);
         }
         String[] parts = value.split(",", -1);
         if (parts.length != COORDINATE_COUNT) {
-            throw new IllegalArgumentException(FORMAT_MESSAGE);
+            throw new InvalidRequestException(FORMAT_MESSAGE);
         }
-        double[] numbers = new double[COORDINATE_COUNT];
-        for (int i = 0; i < COORDINATE_COUNT; i++) {
-            numbers[i] = parseNumber(parts[i].trim());
-        }
-        BoundingBox box = new BoundingBox(numbers[0], numbers[1], numbers[2], numbers[3]);
-        box.validate();
-        return box;
+        return new BoundingBox(parseNumber(parts[0]), parseNumber(parts[1]), parseNumber(parts[2]),
+                parseNumber(parts[3]));
     }
 
-    private static double parseNumber(String text) {
+    private static double parseNumber(String part) {
+        String text = part.trim();
         if (!NUMBER.matcher(text).matches()) {
-            throw new IllegalArgumentException(FORMAT_MESSAGE);
+            throw new InvalidRequestException(FORMAT_MESSAGE);
         }
-        double number = Double.parseDouble(text);
-        if (!Double.isFinite(number)) {
-            throw new IllegalArgumentException(FORMAT_MESSAGE);
-        }
-        return number;
+        return Double.parseDouble(text);
     }
 
-    private void validate() {
-        if (Math.abs(minLat) > 90 || Math.abs(maxLat) > 90) {
-            throw new IllegalArgumentException("Invalid bbox; latitude must be within [-90, 90]");
+    private static boolean finite(double... values) {
+        for (double value : values) {
+            if (!Double.isFinite(value)) {
+                return false;
+            }
         }
-        if (Math.abs(minLon) > 180 || Math.abs(maxLon) > 180) {
-            throw new IllegalArgumentException("Invalid bbox; longitude must be within [-180, 180]");
-        }
-        if (minLon > maxLon || minLat > maxLat) {
-            throw new IllegalArgumentException("Invalid bbox; minimum must not exceed maximum");
-        }
-        if (maxLon - minLon > MAX_SPAN_DEGREES || maxLat - minLat > MAX_SPAN_DEGREES) {
-            throw new IllegalArgumentException("Invalid bbox; each side must span at most 0.5 degrees");
-        }
+        return true;
     }
 }

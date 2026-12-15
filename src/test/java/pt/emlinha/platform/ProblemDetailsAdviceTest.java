@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import pt.emlinha.shared.InvalidRequestException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 
@@ -41,6 +42,13 @@ class ProblemDetailsAdviceTest {
         .andExpect(jsonPath("$.status").value(400))
         .andExpect(jsonPath("$.detail").value("bbox span exceeds 0.5 degrees"))
         .andExpect(jsonPath("$.trace").doesNotExist());
+  }
+
+  @Test
+  void plainIllegalArgumentIsNotMappedToBadRequest() {
+    // MockMvc rethrows unhandled exceptions; in the running app Boot answers 500 without the message.
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> mockMvc.perform(get("/test/plain-illegal")))
+        .hasRootCauseInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -108,7 +116,12 @@ class ProblemDetailsAdviceTest {
 
     @GetMapping("/test/illegal")
     String illegal() {
-      throw new IllegalArgumentException("bbox span exceeds 0.5 degrees");
+      throw new InvalidRequestException("bbox span exceeds 0.5 degrees");
+    }
+
+    @GetMapping("/test/plain-illegal")
+    String plainIllegal() {
+      throw new IllegalArgumentException("leaky-stored-value");
     }
 
     @GetMapping("/test/missing")
