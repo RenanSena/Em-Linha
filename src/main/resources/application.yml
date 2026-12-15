@@ -14,6 +14,11 @@ spring:
       enabled: true
   modulith:
     events:
+      # Only @ApplicationModuleListener (durable, e.g. the NetworkVersionActivated consumer) writes registry rows.
+      # The ephemeral position, estimate and health listeners are plain @TransactionalEventListener.
+      registry-trigger-annotation: org.springframework.modulith.events.ApplicationModuleListener
+      # Completed publications are deleted instead of kept forever; only failed ones remain (purged daily).
+      completion-mode: delete
       jdbc:
         schema-initialization:
           enabled: false

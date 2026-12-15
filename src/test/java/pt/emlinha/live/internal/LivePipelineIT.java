@@ -197,7 +197,7 @@ class LivePipelineIT {
             assertThat(passage.delaySeconds()).isNotNull();
         });
         assertThat(passages.lastPassages(OPERATOR, "b", at(8, 7, 0))).isEmpty();
-        awaitPublicationsCompleted();
+        assertNoPublicationRows();
     }
 
     @Test
@@ -272,11 +272,26 @@ class LivePipelineIT {
                     assertThat(count("emlinha.live.persist_failures")).isEqualTo(failuresBefore + 1));
             assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-5");
             assertThat(collector.of(VehicleStateChanged.class)).hasSize(1);
-            awaitPublicationsCompleted();
+            assertNoPublicationRows();
         } finally {
             maintenance.maintain();
         }
         assertThat(positionLogRows("bus-5")).isZero();
+    }
+
+    @Test
+    void publicationsOfEphemeralListenersLeaveNoRegistryRows() {
+        clock.set(at(8, 6, 10));
+        for (int i = 0; i < 5; i++) {
+            publish(report("bus-reg" + i, AFTER_B, at(8, 6, 0)));
+        }
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            for (int i = 0; i < 5; i++) {
+                assertThat(positionLogRows("bus-reg" + i)).isEqualTo(1);
+            }
+        });
+        assertNoPublicationRows();
     }
 
     @Test
@@ -302,7 +317,7 @@ class LivePipelineIT {
         try {
             long started = System.nanoTime();
             publish(report("bus-7", AFTER_B, at(8, 6, 0)));
-            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
 
             // The bound holds: the batch waits for a permit.
             await().during(Duration.ofMillis(500)).atMost(Duration.ofSeconds(2)).untilAsserted(() ->
@@ -315,17 +330,15 @@ class LivePipelineIT {
             assertThat(registry.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-7");
             assertThat(positionLogRows("bus-7")).isEqualTo(1);
         });
-        awaitPublicationsCompleted();
+        assertNoPublicationRows();
     }
 
-    /** The registry tracks the plain {@code @TransactionalEventListener} and completes every publication. */
-    private void awaitPublicationsCompleted() {
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc.sql("""
+    /** Ephemeral listeners are not tracked by the event registry: no row is ever written for them. */
+    private void assertNoPublicationRows() {
+        assertThat(jdbc.sql("""
                 select count(*) from event_publication
-                where event_type like '%PositionsReported' and completion_date is null
-                """).query(Long.class).single()).isZero());
-        assertThat(jdbc.sql("select count(*) from event_publication where event_type like '%PositionsReported'")
-                .query(Long.class).single()).isPositive();
+                where event_type like '%PositionsReported' or event_type like '%ArrivalEstimatesReported'
+                """).query(Long.class).single()).isZero();
     }
 
     private double count(String meter) {

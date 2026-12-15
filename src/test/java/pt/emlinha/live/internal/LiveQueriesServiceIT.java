@@ -162,10 +162,8 @@ class LiveQueriesServiceIT {
             assertThat(view.dataAgeSeconds()).isEqualTo(10L);
         });
 
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc.sql("""
-                select count(*) from event_publication
-                where event_type like '%ArrivalEstimatesReported' and completion_date is null
-                """).query(Long.class).single()).isZero());
+        assertThat(jdbc.sql("select count(*) from event_publication where event_type like '%ArrivalEstimatesReported'")
+                .query(Long.class).single()).isZero();
 
         clock.set(at(8, 6, 40));
         assertThat(queries.arrivals(STOP_B, clock.instant()).arrivals()).singleElement()

@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
 /**
  * Keeps one {@code position_log_YYYYMMDD} partition per UTC day, covering [day 00:00Z, next day 00:00Z), from
  * today to {@link #DAYS_AHEAD} days ahead, and drops those whose upper bound is older than {@link #RETENTION}.
- * Runs once all singletons, Flyway included, are initialized and before the web server and pollers start, so the
+ * Also purges stale event registry rows. Runs once all singletons, Flyway included, are initialized and before the web server and pollers start, so the
  * first positions always find their partition; then daily.
  */
 @Component
@@ -31,6 +31,8 @@ class PartitionMaintenance implements SmartInitializingSingleton {
 
     static final int DAYS_AHEAD = 2;
     static final Duration RETENTION = Duration.ofDays(30);
+    /** Failed publications of durable listeners older than this are discarded: nobody resubmits them. */
+    static final Duration PUBLICATION_RETENTION = Duration.ofDays(7);
     private static final String PREFIX = "position_log_";
     private static final Pattern MANAGED_NAME = Pattern.compile("position_log_(\\d{8})");
 
@@ -67,6 +69,20 @@ class PartitionMaintenance implements SmartInitializingSingleton {
             managedDay(table)
                     .filter(day -> startOf(day.plusDays(1)).isBefore(oldestKept))
                     .ifPresent(this::drop);
+        }
+        purgeStalePublications(now);
+    }
+
+    /**
+     * Deletes event registry rows older than {@link #PUBLICATION_RETENTION}. With completion mode {@code delete}
+     * only failed publications remain; Modulith has no purge API for those (only for completed or abandoned ones),
+     * so this is a plain delete. It also clears completed rows left over from the former {@code update} mode.
+     */
+    private void purgeStalePublications(Instant now) {
+        int purged = jdbc.sql("delete from event_publication where publication_date < :cutoff")
+                .param("cutoff", java.sql.Timestamp.from(now.minus(PUBLICATION_RETENTION))).update();
+        if (purged > 0) {
+            log.info("Purged {} stale event publications", purged);
         }
     }
 

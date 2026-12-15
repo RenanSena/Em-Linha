@@ -23,13 +23,12 @@ import pt.emlinha.network.Schedules;
 
 /**
  * Turns each batch of positions into live state, in-memory events and history. Live state comes first: it is
- * updated and published before anything is written, and a write failure is counted and logged, never thrown, so
- * the publication completes and is not replayed on restart.
+ * updated and published before anything is written, and a write failure is counted and logged, never thrown.
  * <p>
  * Deliberately not an {@code @ApplicationModuleListener}: that runs the whole listener in a transaction, holding a
  * connection while tracking and while every write asks for another. As a plain {@code @TransactionalEventListener}
- * the publication is still tracked by the registry, and Modulith completes it in its own short transaction
- * ({@code completeInNewTransaction}) because no listener transaction is active. Here each step takes a
+ * it is not tracked by the event registry ({@code registry-trigger-annotation} is {@code @ApplicationModuleListener}):
+ * a lost batch is not replayed, since the next poll or push carries fresher positions. Here each step takes a
  * connection only for its own statement or transaction.
  */
 @Component
@@ -84,7 +83,7 @@ class LivePipeline {
             batchPermits.acquire();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            // Thrown, not swallowed: the publication stays incomplete and Modulith can resubmit it.
+            // Thrown, not swallowed: surfaces through the async exception handler. The batch is not replayed.
             throw new IllegalStateException("Interrupted while waiting to process positions", e);
         }
         try {

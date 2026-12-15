@@ -44,6 +44,34 @@ class PartitionMaintenanceIT {
         assertThat(partitionOf(today.plusDays(1) + "T00:00:00Z")).isEqualTo(name(today.plusDays(1)));
     }
 
+    @Test
+    void publicationsOlderThanRetentionArePurgedIncludingLegacyCompletedOnes() {
+        jdbc.sql("delete from event_publication").update();
+        insertPublication("old-incomplete", java.time.Duration.ofDays(8), false);
+        insertPublication("recent-incomplete", java.time.Duration.ofDays(1), false);
+        insertPublication("old-completed", java.time.Duration.ofDays(8), true);
+
+        maintenance.maintain();
+
+        assertThat(jdbc.sql("select listener_id from event_publication").query(String.class).list())
+                .containsExactly("recent-incomplete");
+    }
+
+    private void insertPublication(String listener, java.time.Duration age, boolean completed) {
+        java.time.Instant published = java.time.Instant.now().minus(age);
+        jdbc.sql("""
+                insert into event_publication (id, listener_id, event_type, serialized_event, publication_date,
+                                               completion_date, status)
+                values (:id, :listener, 'x.Event', '{}', :published, :completed, :status)
+                """)
+                .param("id", java.util.UUID.randomUUID())
+                .param("listener", listener)
+                .param("published", java.sql.Timestamp.from(published))
+                .param("completed", completed ? java.sql.Timestamp.from(published) : null, java.sql.Types.TIMESTAMP)
+                .param("status", completed ? "COMPLETED" : "FAILED")
+                .update();
+    }
+
     /** UTC day boundaries: the partition a row observed at the given instant lands in. */
     private String partitionOf(String observedAt) {
         return jdbc.sql("""

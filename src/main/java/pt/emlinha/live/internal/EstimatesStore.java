@@ -8,8 +8,8 @@ import pt.emlinha.ingestion.ArrivalEstimatesReported;
 
 /**
  * Latest trip-update report of each operator, in memory. Consumed with a plain synchronous
- * {@code @TransactionalEventListener}: nothing is persisted, so the publication completes right after the commit
- * and nothing is replayed on restart (a stale report would be ignored anyway).
+ * {@code @TransactionalEventListener}: nothing is persisted and the event registry does not track it (see
+ * {@code registry-trigger-annotation}), so nothing is replayed on restart (a stale report would be ignored anyway).
  */
 @Component
 class EstimatesStore {
