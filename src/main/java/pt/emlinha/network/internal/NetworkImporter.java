@@ -46,7 +46,7 @@ class NetworkImporter {
         }
         GtfsFeed feed = GtfsReader.read(zip, routeFilter(source.config()));
         long feedVersionId = transaction.execute(status -> {
-            long id = repository.insertInactiveVersion(operatorSlug, source.id(), digest);
+            long id = repository.insertInactiveVersion(operatorSlug, source.id(), digest, feed.timezone());
             repository.copyFeed(id, feed);
             repository.activateAndDropOthers(operatorSlug, id);
             events.publishEvent(new NetworkVersionActivated(operatorSlug, id));

@@ -43,15 +43,16 @@ class NetworkRepository {
                 .optional();
     }
 
-    long insertInactiveVersion(String operatorSlug, long sourceId, String digest) {
+    long insertInactiveVersion(String operatorSlug, long sourceId, String digest, String timezone) {
         return jdbc.sql("""
-                        insert into feed_version (operator_id, source_id, digest)
-                        select o.id, :sourceId, :digest from operator o where o.slug = :slug
+                        insert into feed_version (operator_id, source_id, digest, timezone)
+                        select o.id, :sourceId, :digest, :timezone from operator o where o.slug = :slug
                         returning id
                         """)
                 .param("slug", operatorSlug)
                 .param("sourceId", sourceId)
                 .param("digest", digest)
+                .param("timezone", timezone)
                 .query(Long.class)
                 .single();
     }
