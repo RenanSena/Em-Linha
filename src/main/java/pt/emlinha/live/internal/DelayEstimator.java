@@ -18,7 +18,10 @@ final class DelayEstimator {
         double scheduledSeconds = scheduledSecondsAt(stops, progress);
         Instant serviceMidnight = schedules.toInstant(operatorSlug, serviceDate, 0);
         double scheduledMillis = serviceMidnight.toEpochMilli() + scheduledSeconds * 1000;
-        return (int) Math.round((observedAt.toEpochMilli() - scheduledMillis) / 1000);
+        int delay = (int) Math.round((observedAt.toEpochMilli() - scheduledMillis) / 1000);
+        // A bus waiting at the terminal ahead of its first departure is not "early": a negative delay would shift
+        // every downstream arrival into the past and drop it from the board.
+        return progress <= stops.get(0).alongMeters() ? Math.max(0, delay) : delay;
     }
 
     /**

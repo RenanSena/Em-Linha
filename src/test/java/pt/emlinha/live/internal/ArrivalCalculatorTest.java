@@ -99,14 +99,20 @@ class ArrivalCalculatorTest {
     }
 
     @Test
-    void liveVehicleWithoutDelayIsLiveAtScheduledTime() {
+    void liveVehicleWithoutDelayIsScheduledNotLive() {
         List<ArrivalView> arrivals = calculate(List.of(call("t1", 2, SCHEDULED)), null, vehicle(500.0, null));
 
         assertThat(arrivals).singleElement().satisfies(view -> {
             assertThat(view.expectedAt()).isEqualTo(SCHEDULED);
-            assertThat(view.live()).isTrue();
+            assertThat(view.live()).isFalse();
             assertThat(view.delaySeconds()).isNull();
+            assertThat(view.dataAgeSeconds()).isNull();
         });
+    }
+
+    @Test
+    void vehicleWithoutDelayThatAlreadyPassedStopStillExcludesCall() {
+        assertThat(calculate(List.of(call("t1", 2, SCHEDULED)), null, vehicle(1000.0, null))).isEmpty();
     }
 
     @Test

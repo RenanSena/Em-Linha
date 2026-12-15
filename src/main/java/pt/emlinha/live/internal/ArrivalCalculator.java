@@ -17,7 +17,7 @@ import pt.emlinha.shared.PublicId;
 
 /**
  * Expected arrivals at one stop, from the best source per call: a fresh explicit estimate, else the delay of the
- * live vehicle running the trip, else the timetable. Pure: no I/O, no clock.
+ * live vehicle running the trip (only when it has a delay), else the timetable. Pure: no I/O, no clock.
  */
 class ArrivalCalculator {
 
@@ -105,8 +105,11 @@ class ArrivalCalculator {
             return Optional.empty();
         }
         Integer delay = vehicle.delaySeconds();
-        Instant expectedAt = delay == null ? call.scheduledArrival() : call.scheduledArrival().plusSeconds(delay);
-        return Optional.of(new ArrivalView(call, expectedAt, true, delay,
+        if (delay == null) {
+            // Without a delay the vehicle adds no information: the timetable time must not be presented as live.
+            return Optional.of(new ArrivalView(call, call.scheduledArrival(), false, null, null));
+        }
+        return Optional.of(new ArrivalView(call, call.scheduledArrival().plusSeconds(delay), true, delay,
                 Duration.between(vehicle.observedAt(), now).toSeconds()));
     }
 

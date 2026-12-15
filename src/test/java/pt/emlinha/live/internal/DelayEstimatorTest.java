@@ -27,6 +27,13 @@ class DelayEstimatorTest {
     }
 
     @Test
+    void earlyBusWaitingAtTheTerminalIsNeverAhead() {
+        assertEquals(0, delay(-10, "07:50:00"));
+        assertEquals(0, delay(0, "07:50:00"));
+        assertEquals(60, delay(0, "08:01:00"));
+    }
+
+    @Test
     void clampsToLastArrivalBeyondLastStop() {
         assertEquals(90, delay(2300, "08:11:30"));
     }
