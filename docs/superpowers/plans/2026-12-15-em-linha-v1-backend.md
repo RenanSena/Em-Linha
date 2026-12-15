@@ -264,7 +264,7 @@ Ficheiros removidos: todo o `src/main/java/pt/emlinha/{adapter,catalog,journey,t
   - `exceptionRemovesService`: `calendar_dates` com tipo 2 em `20261215` → nenhuma chamada nesse dia.
   - `journeysKeepCurrentBehaviour`: os três asserts de `afterMidnight()` do `JourneyTest` antigo.
   - `dstTransitionUsesNoonMinusTwelve`: em `2026-03-29` (mudança de hora em Lisboa), `toInstant(...,"08:00:00")` = `2026-03-29T07:00:00Z`.
-  - `ServiceCalendarTest.devShiftPreservesWeekday`: feed termina em `2025-12-28` (domingo); com o shift, `runs(svc, 2026-12-15)` é igual a `runs(svc, 2025-12-16)` (terça); com o shift desligado → `false`.
+  - `ServiceCalendarTest.devShiftPreservesWeekday`: feed termina em `2025-12-28` (domingo); com o shift, `runs(svc, 2026-12-15)` é igual a `runs(svc, 2025-12-23)` (terça; 352 dias após o fim → ceil(352/7) = 51 semanas para trás); com o shift desligado → `false`.
 - [ ] **Step 2:** Teste de integração `SchedulesIndexIT`: importar o fixture, `NetworkCatalog.line(mobilis:r1)` devolve as direções com as paragens ordenadas e o shape; `stops("mobilis")` devolve `lineIds`.
 - [ ] **Step 3:** Correr. Esperado: FAIL.
 - [ ] **Step 4:** Implementar, portando o `Timetable` (índices `departures` por paragem e `journeys` por viagem, regra meio-dia − 12 h).

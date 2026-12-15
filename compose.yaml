@@ -11,23 +11,30 @@ services:
       test: ["CMD", "pg_isready", "-U", "transit"]
       interval: 5s
       retries: 12
-  redis:
-    image: redis:7-alpine
-    command: redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru
   api:
     build: .
+    # Room for the graceful shutdown: in-flight requests finish, SSE streams are completed on context close.
+    stop_grace_period: 30s
     ports: ["127.0.0.1:8080:8080"]
     environment:
       DB_URL: jdbc:postgresql://db:5432/transit
       DB_PASSWORD: ${DB_PASSWORD}
-      REDIS_HOST: redis
-      DOCS: "true"
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      # SHA-256 (hex) of the demo push API key. Empty: the demo-push source is skipped.
+      DEMO_PUSH_KEY_SHA256: ${DEMO_PUSH_KEY_SHA256:-}
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
     volumes:
       - ./feeds:/app/feeds:ro
+    # Liveness only, never the aggregate /actuator/health: the aggregate includes the "sources" indicator, and a
+    # silent upstream feed must never get the application restarted.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/liveness"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
     depends_on:
       db:
         condition: service_healthy
-      redis:
-        condition: service_started
 volumes:
   data:

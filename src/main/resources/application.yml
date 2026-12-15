@@ -1,0 +1,114 @@
+spring:
+  autoconfigure:
+    # No default in-memory user with a generated password: sources authenticate by API key only.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/transit}
+    username: ${DB_USER:transit}
+    password: ${DB_PASSWORD}
+    hikari:
+      # Stays above LivePipeline.MAX_CONCURRENT_BATCHES, so live batches cannot exhaust the pool.
+      maximum-pool-size: 10
+  threads:
+    virtual:
+      enabled: true
+  mvc:
+    # 405, 415, malformed JSON and unknown paths answer application/problem+json, like ProblemDetailsAdvice.
+    problemdetails:
+      enabled: true
+  modulith:
+    events:
+      # Only @ApplicationModuleListener (durable, e.g. the NetworkVersionActivated consumer) writes registry rows.
+      # The ephemeral position, estimate and health listeners are plain @TransactionalEventListener.
+      registry-trigger-annotation: org.springframework.modulith.events.ApplicationModuleListener
+      # Completed publications are deleted instead of kept forever; only failed ones remain (purged daily).
+      completion-mode: delete
+      jdbc:
+        schema-initialization:
+          enabled: false
+
+server:
+  error:
+    include-message: never
+
+management:
+  endpoint:
+    health:
+      # Container health checks must use /actuator/health/liveness (and /readiness for traffic routing): they
+      # exclude the "sources" indicator, so a silent upstream feed never gets the application restarted.
+      # External uptime monitors should target the liveness (or readiness) group too, not the aggregate.
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+
+emlinha:
+  network:
+    dev-calendar-shift: false
+  # Example sources, upserted by slug at startup. Keep commented: no active sources in the main config.
+  # sources:
+  #   - slug: example-gtfs
+  #     operator: {slug: example, name: Example Transit, kind: PUBLIC}
+  #     type: GTFS_STATIC
+  #     trust: 0.9
+  #     config:
+  #       url: https://example.org/gtfs.zip   # exactly one of url or file
+  #       routeFilter: []
+  #   - slug: example-fleet
+  #     operator: {slug: example, name: Example Transit, kind: PUBLIC}
+  #     type: FLEET_GPS
+  #     trust: 0.8
+  #     api-key-sha256: <sha256 hex of the pusher api key>
+
+---
+# Real sources for local development and the Leiria demo. Activated by SPRING_PROFILES_ACTIVE=dev (compose default).
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+emlinha:
+  network:
+    # Moves the 2025 MOBILIS calendar to the current week so the demo has service today. Dev only.
+    dev-calendar-shift: true
+  sources:
+    - slug: mobilis-gtfs
+      operator: {slug: mobilis, name: MOBILIS Leiria, kind: PUBLIC}
+      type: GTFS_STATIC
+      trust: 1.0
+      config:
+        url: https://files.mobilitydatabase.org/tld-7877/tld-7877-202510190038/tld-7877-202510190038.zip
+    # Downloaded by hand from Transitland (feed f-eyc-cp) into feeds/cp/gtfs.zip. A missing file only logs a WARN.
+    - slug: cp-gtfs
+      operator: {slug: cp, name: CP, kind: PUBLIC}
+      type: GTFS_STATIC
+      trust: 1.0
+      config:
+        file: /app/feeds/cp/gtfs.zip
+        # TODO: fill with Linha do Oeste route_ids after inspecting routes.txt
+        # routeFilter: []
+    # Demo lines: 4 routes of the A2L1N agency, taken from the recorded sample (src/test/resources/gtfs-rt).
+    - slug: cm-gtfs
+      operator: {slug: cm, name: Carris Metropolitana, kind: PUBLIC}
+      type: GTFS_STATIC
+      trust: 1.0
+      config:
+        url: https://api.carrismetropolitana.pt/v2/gtfs
+        routeFilter: ["[A2L1N]4708_0", "[A2L1N]4715_0", "[A2L1N]4602_0", "[A2L1N]4701_0"]
+    # Carris Metropolitana publishes no TripUpdates: LIVE arrivals come from the vehicle delay.
+    - slug: cm-rt
+      operator: {slug: cm, name: Carris Metropolitana, kind: PUBLIC}
+      type: GTFS_RT
+      trust: 0.9
+      config:
+        vehiclePositionsUrl: https://api.carrismetropolitana.pt/v2/vehicles.pb
+        intervalSeconds: 20
+        routeFilter: ["[A2L1N]4708_0", "[A2L1N]4715_0", "[A2L1N]4602_0", "[A2L1N]4701_0"]
+    # Skipped at startup while DEMO_PUSH_KEY_SHA256 is unset or blank (never commit a key or its hash).
+    - slug: demo-push
+      operator: {slug: demo, name: Demo Frota, kind: PRIVATE}
+      type: FLEET_GPS
+      trust: 0.8
+      api-key-sha256: ${DEMO_PUSH_KEY_SHA256:}

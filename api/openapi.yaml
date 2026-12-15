@@ -1,0 +1,386 @@
+openapi: 3.0.3
+info:
+  title: Em Linha API
+  version: 1.0.0
+  description: >
+    Real-time public transit API. Public ids are strings in the form
+    `{operatorSlug}:{gtfsId}`. Errors follow RFC 9457 (application/problem+json).
+servers:
+  - url: /
+tags:
+  - name: network
+  - name: lines
+  - name: stops
+  - name: vehicles
+  - name: journeys
+  - name: ingest
+  - name: streams
+    description: Server-Sent Events. Documented here, implemented by hand (not generated).
+paths:
+  /api/v1/operators:
+    get:
+      tags: [network]
+      operationId: listOperators
+      summary: List operators
+      responses:
+        '200':
+          description: Operators
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Operator' }
+  /api/v1/networks/{operator}/stops:
+    get:
+      tags: [network]
+      operationId: listStops
+      summary: List stops of an operator network
+      parameters:
+        - $ref: '#/components/parameters/Operator'
+      responses:
+        '200':
+          description: Stops
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Stop' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /api/v1/networks/{operator}/lines:
+    get:
+      tags: [network]
+      operationId: listLines
+      summary: List lines of an operator network
+      parameters:
+        - $ref: '#/components/parameters/Operator'
+      responses:
+        '200':
+          description: Lines
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Line' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /api/v1/lines/{lineId}:
+    get:
+      tags: [lines]
+      operationId: getLine
+      summary: Line detail with directions, stops and shape
+      parameters:
+        - $ref: '#/components/parameters/LineId'
+      responses:
+        '200':
+          description: Line detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LineDetail' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /api/v1/lines/{lineId}/vehicles:
+    get:
+      tags: [lines]
+      operationId: listLineVehicles
+      summary: Current vehicles of a line
+      parameters:
+        - $ref: '#/components/parameters/LineId'
+      responses:
+        '200':
+          description: Vehicles
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Vehicle' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /api/v1/lines/{lineId}/vehicles/stream:
+    get:
+      tags: [streams]
+      operationId: streamLineVehicles
+      summary: Stream vehicle events of a line (SSE)
+      parameters:
+        - $ref: '#/components/parameters/LineId'
+      responses:
+        '200':
+          description: Stream of VehicleEvent
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/VehicleEvent' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /api/v1/stops/{stopId}/arrivals:
+    get:
+      tags: [stops]
+      operationId: getStopArrivals
+      summary: Upcoming arrivals and last passages at a stop
+      parameters:
+        - name: stopId
+          in: path
+          required: true
+          description: Public stop id, `{operatorSlug}:{gtfsId}`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Arrivals
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StopArrivals' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /api/v1/vehicles:
+    get:
+      tags: [vehicles]
+      operationId: listVehicles
+      summary: Vehicles inside a bounding box
+      parameters:
+        - $ref: '#/components/parameters/Bbox'
+      responses:
+        '200':
+          description: Vehicles
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Vehicle' }
+        '400': { $ref: '#/components/responses/Problem' }
+  /api/v1/vehicles/stream:
+    get:
+      tags: [streams]
+      operationId: streamVehicles
+      summary: Stream vehicle events inside a bounding box (SSE)
+      parameters:
+        - $ref: '#/components/parameters/Bbox'
+      responses:
+        '200':
+          description: Stream of VehicleEvent
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/VehicleEvent' }
+        '400': { $ref: '#/components/responses/Problem' }
+  /api/v1/journeys:
+    get:
+      tags: [journeys]
+      operationId: planJourneys
+      summary: Journey options between two stops
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Origin public stop id, `{operatorSlug}:{gtfsId}`.
+          schema: { type: string }
+        - name: to
+          in: query
+          required: false
+          description: Destination public stop id, `{operatorSlug}:{gtfsId}`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Journeys
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Journey' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /api/v1/ingest/positions:
+    post:
+      tags: [ingest]
+      operationId: ingestPositions
+      summary: Push a batch of vehicle positions
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PositionBatch' }
+      responses:
+        '202':
+          description: Accepted
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  parameters:
+    Operator:
+      name: operator
+      in: path
+      required: true
+      description: Operator slug.
+      schema: { type: string }
+    LineId:
+      name: lineId
+      in: path
+      required: true
+      description: Public line id, `{operatorSlug}:{gtfsId}`.
+      schema: { type: string }
+    Bbox:
+      name: bbox
+      in: query
+      required: true
+      description: Bounding box as `minLon,minLat,maxLon,maxLat`.
+      schema: { type: string }
+  responses:
+    Problem:
+      description: Error (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Operator:
+      type: object
+      required: [id, name, kind, routeTypes]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        routeTypes:
+          type: array
+          items: { type: integer }
+    Stop:
+      type: object
+      required: [id, name, lat, lon, lineIds]
+      properties:
+        id: { type: string, description: 'Public stop id, `{operatorSlug}:{gtfsId}`.' }
+        name: { type: string }
+        lat: { type: number, format: double }
+        lon: { type: number, format: double }
+        lineIds:
+          type: array
+          items: { type: string }
+    Line:
+      type: object
+      required: [id, operatorId, shortName, routeType]
+      properties:
+        id: { type: string, description: 'Public line id, `{operatorSlug}:{gtfsId}`.' }
+        operatorId: { type: string }
+        shortName: { type: string }
+        longName: { type: string }
+        routeType: { type: integer }
+        color: { type: string }
+        textColor: { type: string }
+    Direction:
+      type: object
+      required: [directionId, stops]
+      properties:
+        directionId: { type: integer }
+        headsign: { type: string }
+        stops:
+          type: array
+          items: { $ref: '#/components/schemas/Stop' }
+        shape:
+          type: string
+          description: Encoded polyline.
+    LineDetail:
+      type: object
+      required: [line, directions]
+      properties:
+        line: { $ref: '#/components/schemas/Line' }
+        directions:
+          type: array
+          items: { $ref: '#/components/schemas/Direction' }
+    Arrival:
+      type: object
+      required: [tripId, lineId, lineShortName, routeType, destination, expectedAt, scheduledAt, status]
+      properties:
+        tripId: { type: string, description: 'Public trip id, `{operatorSlug}:{gtfsId}`.' }
+        lineId: { type: string }
+        lineShortName: { type: string }
+        routeType: { type: integer }
+        destination: { type: string }
+        expectedAt: { type: string, format: date-time }
+        scheduledAt: { type: string, format: date-time }
+        status:
+          type: string
+          enum: [LIVE, SCHEDULED]
+        delaySeconds: { type: integer }
+        dataAgeSeconds: { type: integer }
+    LastPassage:
+      type: object
+      required: [lineId, passedAt]
+      properties:
+        lineId: { type: string }
+        passedAt: { type: string, format: date-time }
+        delaySeconds: { type: integer }
+    StopArrivals:
+      type: object
+      required: [stopId, arrivals, lastPassages]
+      properties:
+        stopId: { type: string }
+        arrivals:
+          type: array
+          items: { $ref: '#/components/schemas/Arrival' }
+        lastPassages:
+          type: array
+          items: { $ref: '#/components/schemas/LastPassage' }
+    Vehicle:
+      type: object
+      required: [id, operatorId, lat, lon, observedAt, ageSeconds, confidence]
+      properties:
+        id: { type: string }
+        operatorId: { type: string }
+        lineId: { type: string }
+        tripId: { type: string }
+        lat: { type: number, format: double }
+        lon: { type: number, format: double }
+        bearing: { type: number, format: double }
+        observedAt: { type: string, format: date-time }
+        ageSeconds: { type: integer }
+        confidence: { type: number, format: double, minimum: 0, maximum: 1 }
+        nextStopId: { type: string }
+        delaySeconds: { type: integer }
+        progressMeters: { type: number, format: double }
+    VehicleEvent:
+      type: object
+      required: [type, vehicleId]
+      properties:
+        type:
+          type: string
+          enum: [vehicle, vehicle-removed]
+        vehicle: { $ref: '#/components/schemas/Vehicle' }
+        vehicleId: { type: string }
+    Journey:
+      type: object
+      required: [lineId, name, routeType, destination, departure, arrival, live, arrivalLive, delayMinutes]
+      properties:
+        lineId: { type: string }
+        name: { type: string }
+        routeType: { type: integer }
+        destination: { type: string }
+        departure: { type: string, format: date-time }
+        arrival: { type: string, format: date-time }
+        live: { type: boolean }
+        arrivalLive: { type: boolean }
+        delayMinutes: { type: integer }
+    PositionReport:
+      type: object
+      required: [vehicleRef, lat, lon, observedAt]
+      properties:
+        vehicleRef: { type: string }
+        lat: { type: number, format: double }
+        lon: { type: number, format: double }
+        observedAt: { type: string, format: date-time }
+        bearing: { type: number, format: double }
+        speed: { type: number, format: double }
+        routeRef: { type: string }
+        tripRef: { type: string }
+        serviceDate: { type: string, format: date }
+    PositionBatch:
+      type: object
+      required: [positions]
+      properties:
+        positions:
+          type: array
+          maxItems: 1000
+          items: { $ref: '#/components/schemas/PositionReport' }
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri }
