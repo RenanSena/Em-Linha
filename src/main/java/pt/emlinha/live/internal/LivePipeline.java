@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -47,6 +48,14 @@ class LivePipeline {
     private final StopPassageRepository passages;
     private final TransactionTemplate transaction;
     private final MeterRegistry meters;
+    /**
+     * Bounds concurrent batches below the connection pool size. It lives here, not on the task executor: an
+     * executor limit blocks the submitting thread, which is the publisher's after-commit callback still holding its
+     * connection, so blocked publishers could take the whole pool. Waiting here happens on the async virtual thread
+     * before any database access, and the publisher returns at once.
+     */
+    static final int MAX_CONCURRENT_BATCHES = 8;
+    private final Semaphore batchPermits = new Semaphore(MAX_CONCURRENT_BATCHES);
 
     LivePipeline(LiveRegistry registry, Schedules schedules, ApplicationEventPublisher events,
                  VehicleResolver vehicles, PositionLogWriter positionLog, StopPassageRepository passages,
@@ -68,9 +77,25 @@ class LivePipeline {
             dropped("no_operator", batch.positions().size());
             return;
         }
-        List<Tracked> tracked = track(batch);
-        publish(tracked);
-        persist(batch, tracked);
+        try {
+            batchPermits.acquire();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            // Thrown, not swallowed: the publication stays incomplete and Modulith can resubmit it.
+            throw new IllegalStateException("Interrupted while waiting to process positions", e);
+        }
+        try {
+            List<Tracked> tracked = track(batch);
+            publish(tracked);
+            persist(batch, tracked);
+        } finally {
+            batchPermits.release();
+        }
+    }
+
+    /** Test hook: the permits bounding concurrent batches. */
+    Semaphore batchPermits() {
+        return batchPermits;
     }
 
     private List<Tracked> track(PositionsReported batch) {

@@ -78,9 +78,12 @@ class PartitionMaintenance implements SmartInitializingSingleton {
         return startOf(LocalDate.ofInstant(now, ZoneOffset.UTC).minusDays(RETENTION.toDays()));
     }
 
-    /** End (exclusive) of the last partition created ahead of {@code now}. */
+    /**
+     * End (exclusive) of the partitions guaranteed to exist at {@code now}: today and tomorrow. The last one ahead is
+     * only created by today's run at 00:10 UTC, so it is excluded.
+     */
     static Instant windowEnd(Instant now) {
-        return startOf(LocalDate.ofInstant(now, ZoneOffset.UTC).plusDays(DAYS_AHEAD + 1));
+        return startOf(LocalDate.ofInstant(now, ZoneOffset.UTC).plusDays(DAYS_AHEAD));
     }
 
     private void create(LocalDate day) {

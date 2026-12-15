@@ -129,6 +129,8 @@ class LivePipelineIT {
     private MeterRegistry meters;
     @Autowired
     private PartitionMaintenance maintenance;
+    @Autowired
+    private LivePipeline pipeline;
 
     @TempDir
     Path dir;
@@ -294,6 +296,29 @@ class LivePipelineIT {
         assertThat(count("emlinha.live.listener_failures")).isEqualTo(failuresBefore + 1);
         assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId)
                 .contains(FAILING_CONSUMER_VEHICLE, "mobilis:bus-6");
+    }
+
+    @Test
+    void publisherIsNotBlockedWhileAllBatchPermitsAreTaken() throws InterruptedException {
+        clock.set(at(8, 6, 10));
+        pipeline.batchPermits().acquire(LivePipeline.MAX_CONCURRENT_BATCHES);
+        try {
+            long started = System.nanoTime();
+            publish(report("bus-7", AFTER_B, at(8, 6, 0)));
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
+
+            // The bound holds: the batch waits for a permit.
+            await().during(Duration.ofMillis(500)).atMost(Duration.ofSeconds(2)).untilAsserted(() ->
+                    assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId)
+                            .doesNotContain("mobilis:bus-7"));
+        } finally {
+            pipeline.batchPermits().release(LivePipeline.MAX_CONCURRENT_BATCHES);
+        }
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            assertThat(live.onLine(LINE)).extracting(VehicleState::vehicleId).contains("mobilis:bus-7");
+            assertThat(positionLogRows("bus-7")).isEqualTo(1);
+        });
+        awaitPublicationsCompleted();
     }
 
     /** The registry tracks the plain {@code @TransactionalEventListener} and completes every publication. */
