@@ -1,6 +1,11 @@
 package pt.emlinha.network.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +21,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import pt.emlinha.PostgisTestcontainer;
@@ -40,6 +46,8 @@ class NetworkImporterIT {
     private NetworkImporter importer;
     @Autowired
     private StaticFeedScheduler scheduler;
+    @MockitoSpyBean
+    private NetworkRepository repository;
     @Autowired
     private ApplicationEvents events;
 
@@ -148,6 +156,27 @@ class NetworkImporterIT {
                 .isEqualTo(activeBefore);
         assertThat(events.stream(NetworkVersionActivated.class)).hasSize(1);
         assertThat(output.getOut()).containsPattern("WARN.*GTFS import failed for source " + SLUG);
+    }
+
+    @Test
+    void failureInsideTransactionRollsBackAndKeepsPreviousVersion() throws Exception {
+        Source source = registerSource("{}");
+        importer.importFeed(source, feed("a.zip", "r1"));
+        long activeBefore = jdbc.sql("select id from feed_version where active").query(Long.class).single();
+        doThrow(new IllegalStateException("boom")).when(repository).activateAndDropOthers(anyString(), anyLong());
+
+        try {
+            assertThatThrownBy(() -> importer.importFeed(source, feed("b.zip", "r2")))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            reset(repository);
+        }
+
+        assertThat(jdbc.sql("select id from feed_version where active").query(Long.class).single())
+                .isEqualTo(activeBefore);
+        assertThat(count("feed_version")).isEqualTo(1);
+        assertThat(jdbc.sql("select gtfs_id from route").query(String.class).single()).isEqualTo("r1");
+        assertThat(events.stream(NetworkVersionActivated.class)).hasSize(1);
     }
 
     @Test

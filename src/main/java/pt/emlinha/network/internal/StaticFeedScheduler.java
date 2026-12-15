@@ -28,7 +28,10 @@ class StaticFeedScheduler {
 
     private final SourceRegistry sources;
     private final NetworkImporter importer;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
+    private final HttpClient http = HttpClient.newBuilder()
+            .connectTimeout(TIMEOUT)
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
 
     StaticFeedScheduler(SourceRegistry sources, NetworkImporter importer) {
         this.sources = sources;
@@ -49,6 +52,10 @@ class StaticFeedScheduler {
         for (Source source : sources.enabled(SourceType.GTFS_STATIC)) {
             try {
                 importSource(source);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.warn("GTFS import interrupted while processing source {}, stopping", source.slug());
+                return;
             } catch (Exception e) {
                 log.warn("GTFS import failed for source {}: {}", source.slug(), e.toString(), e);
             }
@@ -74,11 +81,17 @@ class StaticFeedScheduler {
         }
     }
 
+    /** Host and path only: query strings may carry API keys. */
+    private static String redact(String url) {
+        URI uri = URI.create(url);
+        return uri.getHost() + uri.getPath();
+    }
+
     private void download(String url, Path target) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT).GET().build();
         HttpResponse<Path> response = http.send(request, HttpResponse.BodyHandlers.ofFile(target));
         if (response.statusCode() != 200) {
-            throw new IOException("Download of " + url + " returned HTTP " + response.statusCode());
+            throw new IOException("Download of " + redact(url) + " returned HTTP " + response.statusCode());
         }
     }
 }
