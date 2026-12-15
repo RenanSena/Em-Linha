@@ -3,6 +3,8 @@ package pt.emlinha.passenger.internal;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,6 +33,8 @@ final class Subscription {
     private final @Nullable BoundingBox box;
     /** Vehicle id to the instant it was last sent; also the set of vehicles this client is showing. */
     private final Map<String, Instant> lastSent = new ConcurrentHashMap<>();
+    /** Latest update dropped by the throttle, per vehicle. */
+    private final Map<String, VehicleState> held = new ConcurrentHashMap<>();
     private final BlockingQueue<SseEventBuilder> outbox = new LinkedBlockingQueue<>(MAX_PENDING_EVENTS);
     private final AtomicBoolean draining = new AtomicBoolean();
 
@@ -64,8 +68,12 @@ final class Subscription {
         return lastSent.containsKey(removal.vehicleId()) || box.contains(removal.lastPosition());
     }
 
-    /** True when the update is outside the throttle window of this vehicle; records the send time if so. */
-    boolean admitUpdate(String vehicleId, Instant now) {
+    /**
+     * True when the update is outside the throttle window of this vehicle; records the send time if so.
+     * A dropped update is remembered (latest only) so the trailing edge can be delivered later.
+     */
+    boolean admitUpdate(VehicleState state, Instant now) {
+        String vehicleId = state.vehicleId();
         boolean[] admitted = {false};
         lastSent.compute(vehicleId, (id, previous) -> {
             if (previous == null || !now.isBefore(previous.plus(THROTTLE))) {
@@ -74,11 +82,41 @@ final class Subscription {
             }
             return previous;
         });
+        if (admitted[0]) {
+            held.remove(vehicleId);
+        } else {
+            held.put(vehicleId, state);
+        }
         return admitted[0];
     }
 
+    /** Held updates whose throttle window has expired; each is recorded as sent at {@code now}. */
+    List<VehicleState> takeExpired(Instant now) {
+        List<VehicleState> expired = new ArrayList<>();
+        for (String vehicleId : held.keySet()) {
+            held.computeIfPresent(vehicleId, (id, state) -> {
+                Instant last = lastSent.get(id);
+                if (last == null || !now.isBefore(last.plus(THROTTLE))) {
+                    expired.add(state);
+                    lastSent.put(id, now);
+                    return null;
+                }
+                return state;
+            });
+        }
+        return expired;
+    }
+
+    /** Clears the throttle and any held update of the vehicle. */
     void forget(String vehicleId) {
         lastSent.remove(vehicleId);
+        held.remove(vehicleId);
+    }
+
+    /** Atomically forgets the vehicle; true if this client was showing it. */
+    boolean forgetIfShown(String vehicleId) {
+        held.remove(vehicleId);
+        return lastSent.remove(vehicleId) != null;
     }
 
     /** False when the client is too slow: the outbox is full. */
@@ -109,5 +147,6 @@ final class Subscription {
     void discardPending() {
         outbox.clear();
         lastSent.clear();
+        held.clear();
     }
 }

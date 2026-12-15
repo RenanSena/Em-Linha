@@ -191,15 +191,86 @@ class VehicleStreamHubTest {
     }
 
     @Test
-    void slowClientBacklogDropsSubscriptionInsteadOfGrowing() {
+    void slowClientOverflowDoesNotBlockPublisherEvenWhenCompleteBlocks() {
         FakeEmitter emitter = lineSubscription();
         emitter.blockSends();
 
+        long startNanos = System.nanoTime();
         for (int i = 0; i < 1_000; i++) {
             hub.onVehicleStateChanged(changed("bus-" + i, LINE, INSIDE));
         }
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+
+        assertThat(elapsedMillis).isLessThan(500);
+        assertThat(hub.subscriptionCount()).isZero();
+    }
+
+    @Test
+    void vehicleLeavingBoxIsRemovedFromClient() {
+        FakeEmitter emitter = bboxSubscription();
+
+        hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
+        hub.onVehicleStateChanged(changed("bus-1", LINE, OUTSIDE));
+        hub.onVehicleStateChanged(changed("bus-1", LINE, OUTSIDE));
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().size() == 2);
+        assertThat(emitter.sent().get(1)).contains("event:vehicle-removed\n").contains("mobilis:bus-1");
+    }
+
+    @Test
+    void vehicleSwitchingLineIsRemovedFromLineClient() {
+        FakeEmitter emitter = lineSubscription();
+
+        hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
+        hub.onVehicleStateChanged(changed("bus-1", OTHER_LINE, INSIDE));
+        hub.onVehicleStateChanged(changed("never-shown", OTHER_LINE, INSIDE));
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().size() == 2);
+        assertThat(emitter.sent().get(1)).contains("event:vehicle-removed\n").contains("mobilis:bus-1");
+    }
+
+    @Test
+    void droppedUpdateIsDeliveredOnNextTickAfterWindow() {
+        FakeEmitter emitter = lineSubscription();
+
+        hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
+        clock.set(START.plusSeconds(2));
+        hub.onVehicleStateChanged(changed("bus-1", LINE, new GeoPoint(39.746, -8.806)));
+        hub.onVehicleStateChanged(changed("bus-1", LINE, new GeoPoint(39.747, -8.807)));
+        clock.set(START.plusSeconds(3));
+        hub.ping();
+        await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().size() == 2);
+        assertThat(emitter.sent().get(1)).isEqualTo(":ping\n\n");
+
+        clock.set(START.plusSeconds(6));
+        hub.ping();
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().size() == 4);
+        assertThat(emitter.sent().get(2)).contains("event:vehicle\n").contains("39.747");
+    }
+
+    @Test
+    void removalDiscardsHeldUpdate() {
+        FakeEmitter emitter = lineSubscription();
+
+        hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
+        hub.onVehicleStateChanged(changed("bus-1", LINE, INSIDE));
+        hub.onVehicleRemoved(removed("bus-1", LINE, INSIDE));
+        clock.set(START.plusSeconds(10));
+        hub.ping();
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> emitter.sent().size() == 3);
+        assertThat(emitter.sent().get(2)).isEqualTo(":ping\n\n");
+    }
+
+    @Test
+    void closeCompletesOpenSubscriptionsWithoutBlocking() {
+        FakeEmitter emitter = lineSubscription();
+
+        hub.close();
 
         assertThat(hub.subscriptionCount()).isZero();
+        assertThat(emitter.completions()).isEqualTo(1);
     }
 
     @Test
@@ -278,9 +349,30 @@ class VehicleStreamHubTest {
             completionCallbacks.add(callback);
         }
 
+        private final java.util.concurrent.atomic.AtomicInteger completions =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        int completions() {
+            return completions.get();
+        }
+
+        /** Shares the blocking gate with send, like the real emitter's write lock. */
         @Override
         public void complete() {
+            awaitGate();
+            completions.incrementAndGet();
             completionCallbacks.forEach(Runnable::run);
+        }
+
+        private void awaitGate() {
+            CountDownLatch blocker = gate;
+            if (blocker != null) {
+                try {
+                    blocker.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
         }
 
         List<String> sent() {

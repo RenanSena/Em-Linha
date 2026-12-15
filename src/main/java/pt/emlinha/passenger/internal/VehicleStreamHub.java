@@ -8,7 +8,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +23,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter.SseEvent
 import org.springframework.http.MediaType;
 import pt.emlinha.api.model.VehicleEvent;
 import pt.emlinha.live.VehicleRemoved;
+import pt.emlinha.live.VehicleState;
 import pt.emlinha.live.VehicleStateChanged;
 import pt.emlinha.shared.PublicId;
 import pt.emlinha.shared.StreamCapacityExceededException;
@@ -35,6 +38,7 @@ import pt.emlinha.shared.StreamCapacityExceededException;
 class VehicleStreamHub {
 
     static final Duration EMITTER_TIMEOUT = Duration.ofMinutes(30);
+    private static final Duration CLOSE_GRACE = Duration.ofSeconds(1);
     static final int MAX_SUBSCRIPTIONS = 2_000;
     private static final String VEHICLE_EVENT = "vehicle";
     private static final String VEHICLE_REMOVED_EVENT = "vehicle-removed";
@@ -75,17 +79,29 @@ class VehicleStreamHub {
     @EventListener
     void onVehicleStateChanged(VehicleStateChanged event) {
         Instant now = clock.instant();
-        VehicleEvent[] payload = {null};
-        subscriptions.stream()
-                .filter(subscription -> subscription.matches(event.state()))
-                .filter(subscription -> subscription.admitUpdate(event.state().vehicleId(), now))
-                .forEach(subscription -> {
-                    if (payload[0] == null) {
-                        payload[0] = new VehicleEvent(VehicleEvent.TypeEnum.VEHICLE, event.state().vehicleId())
-                                .vehicle(mapper.toVehicle(event.state(), now));
+        VehicleEvent update = null;
+        VehicleEvent removal = null;
+        for (Subscription subscription : subscriptions) {
+            if (subscription.matches(event.state())) {
+                if (subscription.admitUpdate(event.state(), now)) {
+                    if (update == null) {
+                        update = updateEvent(event.state(), now);
                     }
-                    enqueue(subscription, vehicleEvent(VEHICLE_EVENT, payload[0]));
-                });
+                    enqueue(subscription, vehicleEvent(VEHICLE_EVENT, update));
+                }
+            } else if (subscription.forgetIfShown(event.state().vehicleId())) {
+                // The vehicle left this client's box or line: tell it, or the marker stays frozen.
+                if (removal == null) {
+                    removal = new VehicleEvent(VehicleEvent.TypeEnum.VEHICLE_REMOVED, event.state().vehicleId());
+                }
+                enqueue(subscription, vehicleEvent(VEHICLE_REMOVED_EVENT, removal));
+            }
+        }
+    }
+
+    private VehicleEvent updateEvent(VehicleState state, Instant now) {
+        return new VehicleEvent(VehicleEvent.TypeEnum.VEHICLE, state.vehicleId())
+                .vehicle(mapper.toVehicle(state, now));
     }
 
     @EventListener
@@ -99,17 +115,36 @@ class VehicleStreamHub {
         }
     }
 
-    /** Keeps idle connections open through proxies and detects clients that went away. */
+    /**
+     * Keeps idle connections open through proxies, detects clients that went away and delivers the latest
+     * update the throttle held back once its window has expired.
+     */
     @Scheduled(fixedDelayString = "${emlinha.sse.ping-interval:15s}")
     void ping() {
+        Instant now = clock.instant();
         for (Subscription subscription : subscriptions) {
+            for (VehicleState held : subscription.takeExpired(now)) {
+                enqueue(subscription, vehicleEvent(VEHICLE_EVENT, updateEvent(held, now)));
+            }
             enqueue(subscription, SseEmitter.event().comment(PING_COMMENT));
         }
     }
 
     @PreDestroy
     void close() {
-        sender.shutdownNow();
+        for (Subscription subscription : subscriptions) {
+            release(subscription);
+            completeAsync(subscription);
+        }
+        sender.shutdown();
+        try {
+            if (!sender.awaitTermination(CLOSE_GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
+                sender.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            sender.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     private SseEmitter subscribe(java.util.function.Function<SseEmitter, Subscription> factory) {
@@ -137,15 +172,24 @@ class VehicleStreamHub {
     private void enqueue(Subscription subscription, SseEventBuilder event) {
         if (!subscription.offer(event)) {
             log.warn("Dropping slow SSE client: {} events pending", Subscription.MAX_PENDING_EVENTS);
-            terminate(subscription);
+            // complete() shares a lock with the blocked send, so it must not run on the publisher's thread.
+            release(subscription);
+            completeAsync(subscription);
             return;
         }
         startDraining(subscription);
     }
 
     private void startDraining(Subscription subscription) {
-        if (subscription.tryStartDraining()) {
+        if (!subscription.tryStartDraining()) {
+            return;
+        }
+        try {
             sender.execute(() -> drain(subscription));
+        } catch (RejectedExecutionException e) {
+            // Shutting down: drop the subscription here; complete() could block the caller.
+            release(subscription);
+            subscription.finishDraining();
         }
     }
 
@@ -165,9 +209,21 @@ class VehicleStreamHub {
         }
     }
 
-    /** Removes the subscription and closes the stream. Safe to call any number of times. */
+    /** Runs on a sender thread only: removes the subscription and closes the stream. */
     private void terminate(Subscription subscription) {
         release(subscription);
+        completeQuietly(subscription);
+    }
+
+    private void completeAsync(Subscription subscription) {
+        try {
+            sender.execute(() -> completeQuietly(subscription));
+        } catch (RejectedExecutionException e) {
+            log.debug("SSE executor closed; leaving the emitter to the container");
+        }
+    }
+
+    private void completeQuietly(Subscription subscription) {
         try {
             subscription.emitter().complete();
         } catch (RuntimeException e) {
